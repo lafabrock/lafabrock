@@ -100,7 +100,7 @@ HEAD = '''<!doctype html>
       <span class="brand-text"><strong>La fabrock</strong><span>Les archives</span></span>
     </a>
     <nav class="tabs" aria-label="Rubriques">
-      <a href="{rel}#/home">Accueil</a><a href="{rel}#/shows" class="on">Émissions</a><a href="{rel}#/music">Musique</a><a href="{rel}#/videos">Vidéos</a><a href="{rel}#/random">Au hasard</a>
+      <a href="{rel}#/home">Accueil</a><a href="{rel}#/shows" class="on">Émissions</a><a href="{rel}#/music">Musique</a><a href="{rel}#/videos">Vidéos</a>
     </nav>
     <button class="theme" id="theme" aria-label="Basculer entre thème clair et sombre" title="Changer de thème" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';try{{localStorage.setItem('theme',r.dataset.theme)}}catch(e){{}}">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>

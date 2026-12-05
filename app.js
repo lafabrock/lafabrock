@@ -171,7 +171,7 @@
     if (p0 === 'shows') { setTab('shows'); return viewShows(params); }
     if (p0 === 'music') { setTab('music'); return viewMusic(params); }
     if (p0 === 'videos') { setTab('videos'); return viewVideos(params); }
-    if (p0 === 'random') { setTab('random'); return viewRandom(params); }
+    if (p0 === 'random') { setTab('shows'); return viewRandom(params); }
     setTab('home'); return viewHome();
   }
   const replaceParams = (base, obj) => {
@@ -692,8 +692,9 @@
     const others = DB.cats.filter(NOT_SEASON).map(c => [c, count(c)]).sort((a, b) => b[1] - a[1]);
     const chip = (val, label, n) => `<a class="chip ${st.cat === val ? 'on' : ''}" href="${showsHref(st, { cat: val, view: val && val !== 'season' ? 'list' : st.view })}">${esc(label)}<span>${n}</span></a>`;
     return `
-      <section class="hero shows-hero"><h1>Émissions</h1>
-        <p>${plural(DB.shows.length, 'émission')} depuis 2012 : ${DB.seasons.size} saisons sur Radio 666, plus les invités, collabs, best of et mixes à part.</p>
+      <section class="hero shows-hero"><div class="hero-top"><div><h1>Émissions</h1>
+        <p>${plural(DB.shows.length, 'émission')} depuis 2012 : ${DB.seasons.size} saisons sur Radio 666, plus les invités, collabs, best of et mixes à part.</p></div>
+        <div class="weekly-box" id="weekly">${weeklyCard(weeklyShow())}</div></div>
         <div class="grid-tools">
           <div class="seg" role="group" aria-label="Affichage">
             <a href="${showsHref(st, { view: '', cat: st.cat === 'season' ? 'season' : '', q: '', year: '', p: '' })}" class="${st.list ? '' : 'on'}">Grille des saisons</a>
@@ -712,7 +713,21 @@
         </div>
       </section>`;
   }
+  // one show drawn by chance (the show of the week; ↻ draws another)
+  function weeklyCard(s) {
+    return `<a class="weekly" href="#/show/${s.slug}" title="${esc(s.name)}">
+      <img src="${esc(s.cover)}" alt="" width="300" height="300" onerror="this.remove()">
+      <span class="weekly-l">🎲 Au hasard</span><span class="weekly-t">${esc(epCode(s) || shortName(s))}</span></a>
+      <button class="weekly-re" type="button" aria-label="Tirer une autre émission" title="Tirer une autre émission">↻</button>`;
+  }
   function bindShowsHeader(st) {
+    const wb = document.getElementById('weekly');
+    if (wb) wb.addEventListener('click', e => {
+      if (!e.target.closest('.weekly-re')) return;
+      const pool = randomPool(), cur = wb.querySelector('.weekly').getAttribute('href');
+      let c; do { c = pool[Math.floor(Math.random() * pool.length)]; } while ('#/show/' + c.slug === cur && pool.length > 1);
+      wb.innerHTML = weeklyCard(c);
+    });
     const fq = document.getElementById('fq'), fy = document.getElementById('fy'), fp = document.getElementById('fp');
     const go = () => {
       const v = fq.value;
@@ -1030,7 +1045,7 @@
   const hashStr = s => { let h = 1779033703; for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return h >>> 0; };
   const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const weekIdx = () => Math.floor((Date.now() - FRIDAY_ANCHOR) / 604800000);
-  const randomPool = () => DB.shows.filter(s => s.items.length && !s.version_of && s.counted); // known tracklist, no Music Only duplicates or alternate versions
+  const randomPool = () => DB.shows.filter(s => s.items.length && !s.version_of && s.counted && s.cover); // known tracklist and cover, no Music Only duplicates or alternate versions
   function weeklyShow() {
     const pool = randomPool();
     const rnd = mulberry32(hashStr('fabrock-weekly-' + weekIdx()));
