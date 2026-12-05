@@ -453,3 +453,12 @@ a.nav-b:hover { border-color: var(--accent); }
 .ptag.hot { background: var(--accent); color: #fff; text-decoration: none; }
 .ptag.new { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 a.ptag { text-decoration: none; }
+
+/* vignettes vidéo : 4 colonnes sur ordinateur, 3 sur tablette, 2 sur mobile */
+.vcards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.vcard-b { padding: 9px 11px 10px; gap: 2px; }
+.vcard-t { font-size: var(--text-sm); }
+.vcard-tag { padding: 0 11px 11px; }
+.vcard .vplay { left: 8px; bottom: 8px; width: 28px; height: 28px; font-size: 11px; }
+@media (max-width: 960px) { .vcards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .vcards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .vcard-t { font-size: var(--text-xs); } }
