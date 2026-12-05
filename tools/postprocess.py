@@ -10,6 +10,8 @@
           data/overrides.json ({"s14e05": {"aired": "2026-10-30"}}) or, failing that,
           from a date written in the show title (20140717, 7th January 2016…).
 - artist aliases: data/aliases.json ({"Jay Z": "Jay-Z"}) rewrites artist spellings.
+- jingles: data/jingles.json lists station jingles (PSA, intros…); they become
+  "segment" lines, kept in the tracklists but not counted as songs.
 
 Run alone to re-apply it to the current data without fetching anything
 (e.g. after editing overrides.json or aliases.json):
@@ -154,9 +156,22 @@ def apply_aliases(shows, aliases):
                 t[1] = low[t[1].lower()]
 
 
+def apply_jingles(shows, conf):
+    rules = [(re.compile(r['artist'], re.I) if r.get('artist') else None, re.compile(r['title'], re.I) if r.get('title') else None)
+             for r in conf.get('rules', [])]
+    n = 0
+    for s in shows:
+        for t in s['tracks']:
+            if t[0] == 'track' and any((not a or a.search(t[1])) and (not ti or ti.search(t[2])) for a, ti in rules):
+                t[0] = 'segment'
+                n += 1
+    return n
+
+
 def finalize(shows, legacy=False):
     registry = load('slugs.json', {})
     apply_aliases(shows, load('aliases.json', {}))
+    apply_jingles(shows, load('jingles.json', {}))
     assign_slugs(shows, registry, legacy=legacy)
     assign_aired(shows, load('overrides.json', {}))
     save('slugs.json', registry)

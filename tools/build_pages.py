@@ -173,7 +173,7 @@ def page(s, prev, nxt, by_id):
                 n += 1
                 rows.append(f'<tr><td class="num">{n}</td><td class="time">{e(t[3])}</td><td><span class="tt">{e(t[2])}</span><br><span class="ta">{e(t[1])}</span></td></tr>')
             else:
-                rows.append(f'<tr class="seg"><td class="num"></td><td class="time">{e(t[3])}</td><td>{e(t[2])}</td></tr>')
+                rows.append(f'<tr class="seg"><td class="num"></td><td class="time">{e(t[3])}</td><td>{e(t[2])}{(" <span class=ta>· " + e(t[1]) + "</span>") if t[1] else ""}</td></tr>')
         out.append('<table class="tracks"><thead><tr><th>#</th><th class="time">Temps</th><th>Titre</th></tr></thead><tbody>\n' + '\n'.join(rows) + '\n</tbody></table>\n')
     else:
         out.append('<div class="empty"><b>Pas de tracklist</b>La liste des morceaux de cette émission n\'est pas disponible.</div>\n')

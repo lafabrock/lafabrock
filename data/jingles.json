@@ -1,0 +1,12 @@
+{
+ "_comment": "Jingles et habillages d'antenne : ils restent dans les tracklists mais ne comptent pas comme des morceaux (classements, stats, recherche). Chaque règle compare l'artiste et/ou le titre (expressions régulières, majuscules ignorées). Après modification : python3 tools/postprocess.py puis python3 tools/build_pages.py, ou attendre la mise à jour automatique.",
+ "rules": [
+  {"artist": "^PSA$"},
+  {"artist": "^Roots Manuva$", "title": "^Witness Dub$"},
+  {"artist": "la ?fab ?rock (intro|outro)"},
+  {"title": "journey into stereo(phonic)? sound"},
+  {"artist": "^safe harbou?r d"},
+  {"artist": "sound effect", "title": "super mario"},
+  {"artist": "^tapetronic$", "title": "^jingle \\d+$"}
+ ]
+}
