@@ -100,7 +100,7 @@ HEAD = '''<!doctype html>
       <span class="brand-text"><strong>La fabrock</strong><span>Les archives</span></span>
     </a>
     <nav class="tabs" aria-label="Rubriques">
-      <a href="{rel}#/home">Accueil</a><a href="{rel}#/seasons">Saisons</a><a href="{rel}#/shows" class="on">Émissions</a><a href="{rel}#/songs">Titres</a><a href="{rel}#/artists">Artistes</a><a href="{rel}playlists/">Playlists</a><a href="{rel}#/random">Au hasard</a>
+      <a href="{rel}#/home">Accueil</a><a href="{rel}#/shows" class="on">Émissions</a><a href="{rel}#/music">Musique</a><a href="{rel}#/videos">Vidéos</a><a href="{rel}#/random">Au hasard</a>
     </nav>
     <button class="theme" id="theme" aria-label="Basculer entre thème clair et sombre" title="Changer de thème" onclick="var r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';try{{localStorage.setItem('theme',r.dataset.theme)}}catch(e){{}}">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -190,7 +190,7 @@ def index_page(shows):
     rows = ''.join(f'<li><a class="row show-row" href="{e(s["slug"])}/"><span class="d">{e((s.get("aired") or s["date"])[:4])}</span>'
                    f'<div><div class="n">{e(s["name"])}</div></div><span class="badge">{len(tracks(s)) or "—"}</span></a></li>\n'
                    for s in sorted(shows, key=lambda s: (s['date'], s['id']), reverse=True))
-    return h + f'<section class="hero"><h1>Toutes les émissions</h1><p>{len(shows)} émissions, de la plus récente à la plus ancienne. Pour chercher un titre ou un artiste, passez par <a href="../#/songs">les archives interactives</a>.</p></section>\n<ul class="list">\n{rows}</ul>\n' + FOOT.format(rel='../')
+    return h + f'<section class="hero"><h1>Toutes les émissions</h1><p>{len(shows)} émissions, de la plus récente à la plus ancienne. Pour chercher un titre ou un artiste, passez par <a href="../#/music">les archives interactives</a>.</p></section>\n<ul class="list">\n{rows}</ul>\n' + FOOT.format(rel='../')
 
 
 def playlists_page():
@@ -199,7 +199,7 @@ def playlists_page():
     themes = [t for t in themes if t.get('url', '').startswith('https://www.youtube.com/')]
     h = HEAD.format(title="Playlists thématiques — La fabrock", desc=e("Les playlists YouTube de La fabrock : les meilleurs titres de l'année par genre, les clips, les samples."),
                     url=e(SITE + 'playlists/'), ogtype='website', ogtitle='Les playlists thématiques de La fabrock', rel='../',
-                    card='summary', image='', jsonld='').replace(' class="on">Émissions', '>Émissions').replace('playlists/">Playlists', 'playlists/" class="on">Playlists')
+                    card='summary', image='', jsonld='').replace(' class="on">Émissions', '>Émissions').replace('#/videos">Vidéos', '#/videos" class="on">Vidéos')
     groups = []
     for t in themes:
         if t['group'] not in groups:

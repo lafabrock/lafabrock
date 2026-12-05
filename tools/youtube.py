@@ -8,6 +8,8 @@ A line can be added by hand; it is never overwritten.
 fetch() reads the public feed of the channel (latest 15 videos, no API key needed)
 and adds every video whose title names an episode: "s14e05", "S14E05" or, when the
 title also contains "fabrock" or starts with it, a 4-digit code such as "1405".
+It also keeps "latest": the newest videos of the channel (id, title, date), newest
+first, for the "Vidéos" tab of the site.
 apply() adds a "YouTube" listening link to the matching shows.
 """
 import json, os, re, xml.etree.ElementTree as ET
@@ -58,6 +60,20 @@ def fetch(session=None):
         return 0
     videos = reg.setdefault('videos', {})
     added = 0
+    old_latest = reg.get('latest', [])
+    latest = []
+    for entry in root.findall('a:entry', NS):
+        vid = entry.findtext('yt:videoId', '', NS)
+        if vid:
+            latest.append({'id': vid, 'title': entry.findtext('a:title', '', NS).strip(),
+                           'date': entry.findtext('a:published', '', NS)[:10]})
+    if latest:  # newest first; older ones that left the feed are kept, up to 48 in all
+        seen = {v['id'] for v in latest}
+        latest += [v for v in old_latest if v.get('id') not in seen]
+        latest.sort(key=lambda v: v.get('date', ''), reverse=True)
+        if latest[:48] != old_latest:
+            reg['latest'] = latest[:48]
+            added += 1
     for entry in root.findall('a:entry', NS):
         vid = entry.findtext('yt:videoId', '', NS)
         code = code_of(entry.findtext('a:title', '', NS))

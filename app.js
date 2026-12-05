@@ -148,6 +148,16 @@
       history.replaceState(null, '', '#/show/' + DB.legacy.get(+p1).slug + (q ? '?' + q : ''));
       return render();
     }
+    // old sections, now merged: Saisons -> Émissions, Titres/Artistes -> Musique
+    const old = { seasons: 'shows', songs: 'music', artists: 'music' }[p0];
+    if (old) {
+      const np = new URLSearchParams(params);
+      if (p0 === 'seasons') { np.delete('view'); }
+      if (p0 === 'artists' && !np.get('q')) np.set('top', 'artists');
+      const q = np.toString();
+      history.replaceState(null, '', '#/' + old + (q ? '?' + q : ''));
+      return render();
+    }
     route(p0, p1, params);
     const h = app.querySelector('h1'), t = h ? h.textContent.trim() : '';
     document.title = !p0 || p0 === 'home' || !t ? HOME_TITLE : /fabrock/i.test(t) ? t : t + ' — La fabrock';
@@ -155,13 +165,12 @@
   }
   function route(p0, p1, params) {
     if (p0 === 'show' && p1) { setTab('shows'); return viewShow(p1, params); }
-    if (p0 === 'song' && p1) { setTab('songs'); return viewSong(p1); }
-    if (p0 === 'artist' && p1) { setTab('artists'); return viewArtist(p1); }
-    if (p0 === 'season' && p1) { setTab('seasons'); return viewSeason(+p1); }
-    if (p0 === 'seasons') { setTab('seasons'); return viewSeasons(params); }
-    if (p0 === 'songs') { setTab('songs'); return viewSongs(params); }
+    if (p0 === 'song' && p1) { setTab('music'); return viewSong(p1); }
+    if (p0 === 'artist' && p1) { setTab('music'); return viewArtist(p1); }
+    if (p0 === 'season' && p1) { setTab('shows'); return viewSeason(+p1); }
     if (p0 === 'shows') { setTab('shows'); return viewShows(params); }
-    if (p0 === 'artists') { setTab('artists'); return viewArtists(params); }
+    if (p0 === 'music') { setTab('music'); return viewMusic(params); }
+    if (p0 === 'videos') { setTab('videos'); return viewVideos(params); }
     if (p0 === 'random') { setTab('random'); return viewRandom(params); }
     setTab('home'); return viewHome();
   }
@@ -308,58 +317,6 @@
   })();
 
   // ---------- views ----------
-  function viewSongs(params) {
-    const q0 = params.get('q') || '';
-    const nShows = DB.shows.length, nTracks = DB.tracks.length, nSongs = DB.songs.size;
-    app.innerHTML = `
-      <section class="hero">
-        <h1>Je l'ai déjà passé ?</h1>
-        <p>Cherchez dans toutes les tracklists depuis 2012 : dans quelles émissions un titre est passé, et ce qui l'entourait.</p>
-        <div class="stats">
-          <div class="stat"><b>${nShows.toLocaleString('fr')}</b><span>Émissions</span></div>
-          <div class="stat"><b>${nTracks.toLocaleString('fr')}</b><span>Morceaux passés</span></div>
-          <div class="stat"><b>${nSongs.toLocaleString('fr')}</b><span>Titres différents</span></div>
-          <div class="stat"><b>${DB.years[DB.years.length - 1]}–${DB.years[0]}</b><span>À l'antenne</span></div>
-        </div>
-        <div class="search">${searchIcon}<input id="q" type="search" placeholder="Artiste ou titre, ex. Gorillaz, lady, daft…" value="${esc(q0)}" autocomplete="off" aria-label="Chercher un titre ou un artiste"></div>
-        <p class="hint">Majuscules et accents ignorés. Les passages dans les doublons « Music Only » sont listés mais pas comptés.</p>
-      </section>
-      <div id="res"></div>`;
-    const input = document.getElementById('q');
-    const res = document.getElementById('res');
-    let limit = 60;
-    const draw = () => {
-      const q = fold(input.value.trim());
-      let list, title;
-      if (!q) {
-        list = [...DB.songs.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title)).slice(0, 50);
-        title = 'Les titres les plus passés';
-        if (!res.dataset.disc) { res.insertAdjacentHTML('beforebegin', '<div id="disc"></div>'); res.dataset.disc = 1; drawSongDiscover(document.getElementById('disc')); }
-        document.getElementById('disc').hidden = false;
-      } else {
-        const dz = document.getElementById('disc'); if (dz) dz.hidden = true;
-        const words = q.split(/\s+/);
-        list = [...DB.songs.values()].filter(g => words.every(w => g.search.includes(w)))
-          .sort((a, b) => b.count - a.count || a.artist.localeCompare(b.artist));
-        title = list.length ? `${plural(list.length, 'titre')} pour « ${esc(input.value.trim())} »` : '';
-      }
-      if (q && !list.length) {
-        res.innerHTML = `<div class="empty"><b>Jamais passé</b>Rien dans les archives ne correspond à « ${esc(input.value.trim())} ».</div>`;
-        return;
-      }
-      const shown = list.slice(0, limit);
-      const qh = q.split(/\s+/)[0];
-      res.innerHTML = `
-        <div class="sec-head"><h2>${title}</h2>${q ? `<span class="count">${plural(list.reduce((n, g) => n + g.count, 0), 'play')}</span>` : ''}</div>
-        <ul class="list">${shown.map(g => songRow(g, qh)).join('')}</ul>
-        ${list.length > limit ? `<button class="more" id="more">Afficher plus (encore ${list.length - limit})</button>` : ''}`;
-      const m = document.getElementById('more');
-      if (m) m.onclick = () => { limit += 100; draw(); };
-    };
-    input.addEventListener('input', debounce(() => { limit = 60; replaceParams('songs', { q: input.value.trim() }); draw(); }, 120));
-    draw();
-    if (!q0) input.focus({ preventScroll: true });
-  }
 
   function songRow(g, q) {
     const dates = g.plays.map(p => p.show.day).sort();
@@ -405,37 +362,6 @@
     scrollTo(0, 0);
   }
 
-  function viewShows(params) {
-    const st = { q: params.get('q') || '', cat: params.get('cat') || '', year: params.get('year') || '', p: params.get('p') || '' };
-    app.innerHTML = `
-      <section class="hero"><h1>Toutes les émissions</h1><p>${plural(DB.shows.length, 'émission')} sur Mixcloud (lafabrock et Radio 666) et hearthis.</p></section>
-      <div class="filters">
-        <input id="fq" type="search" placeholder="Filtrer par nom d'émission ou invité…" value="${esc(st.q)}" aria-label="Filtrer les émissions">
-        <select id="fc" aria-label="Catégorie"><option value="">Toutes les catégories</option>${DB.cats.map(c => `<option value="${esc(c)}" ${c === st.cat ? 'selected' : ''}>${esc(cat(c))}</option>`).join('')}</select>
-        <select id="fp" aria-label="Plateforme"><option value="">Toutes les plateformes</option><option value="mixcloud" ${st.p === 'mixcloud' ? 'selected' : ''}>Mixcloud</option><option value="hearthis-any" ${st.p === 'hearthis-any' ? 'selected' : ''}>Aussi sur hearthis</option><option value="hearthis" ${st.p === 'hearthis' ? 'selected' : ''}>Seulement sur hearthis</option><option value="alternate" ${st.p === 'alternate' ? 'selected' : ''}>Versions alternatives</option></select>
-        <select id="fy" aria-label="Année"><option value="">Toutes les années</option>${DB.years.map(y => `<option ${String(y) === st.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
-      </div>
-      <div id="res"></div>`;
-    const fq = document.getElementById('fq'), fc = document.getElementById('fc'), fy = document.getElementById('fy'), fp = document.getElementById('fp');
-    const platformOk = s => !fp.value || (fp.value === 'hearthis-any' ? s.links.some(l => l.site === 'hearthis') : s.platform === fp.value);
-    const res = document.getElementById('res');
-    const draw = () => {
-      const q = fold(fq.value.trim());
-      const list = DB.shows.filter(s => (!q || fold(s.name).includes(q)) && (!fc.value || s.category === fc.value) && (!fy.value || String(s.year) === fy.value) && platformOk(s))
-        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-      replaceParams('shows', { q: fq.value.trim(), cat: fc.value, year: fy.value, p: fp.value });
-      res.innerHTML = list.length ? `
-        <div class="sec-head"><h2>${plural(list.length, 'émission')}</h2><span class="count">les plus récentes d'abord</span></div>
-        <ul class="list">${list.map(s => `<li><a class="row show-row" href="#/show/${s.slug}">
-          <span class="d">${fmtDate(s.day)}</span>
-          <div><div class="n">${hl(s.name, q)}</div><div class="c">${platformTag(s)}${esc(cat(s.category))}${s.duration ? ` · ${s.duration} min` : ''}${s.plays != null ? ` · ${s.plays.toLocaleString('fr')} écoutes` : ''}</div></div>
-          <span class="badge" title="Morceaux">${s.nTracks || '—'}</span></a></li>`).join('')}</ul>`
-        : `<div class="empty"><b>Aucune émission trouvée</b>Essayez un autre filtre.</div>`;
-    };
-    fq.addEventListener('input', debounce(draw, 120));
-    fc.addEventListener('change', draw); fy.addEventListener('change', draw); fp.addEventListener('change', draw);
-    draw();
-  }
 
   function viewShow(slug, params, opts) {
     const s = DB.showBySlug.get(slug);
@@ -626,11 +552,11 @@
       <div class="sec-head"><h2>Dernières émissions</h2><a class="count" href="#/shows">Les ${DB.shows.length} émissions →</a></div>
       <div class="cards">${recent.map(showCard).join('')}</div>
 
-      <div class="sec-head"><h2>Saisons</h2><a class="count" href="#/seasons">Vue d'ensemble →</a></div>
+      <div class="sec-head"><h2>Saisons</h2><a class="count" href="#/shows">La grille des saisons →</a></div>
       <div class="season-strip">${seasonsList.map(se => `<a href="#/season/${se.n}" class="chip"><b>S${se.n}</b><span>${se.episodes.length} ép.</span></a>`).join('')}</div>`;
     document.getElementById('hs').addEventListener('submit', e => {
       e.preventDefault();
-      location.hash = '#/songs?q=' + encodeURIComponent(document.getElementById('hq').value.trim());
+      location.hash = '#/music?q=' + encodeURIComponent(document.getElementById('hq').value.trim());
     });
     scrollTo(0, 0);
   }
@@ -639,27 +565,6 @@
   function seasonYears(se) {
     const a = se.first.slice(0, 4), b = se.last.slice(0, 4);
     return a === b ? a : `${a}–${b}`;
-  }
-  function viewSeasons(params) {
-    if (params && params.get('view') === 'grid') return viewSeasonGrid(params);
-    const list = [...DB.seasons.values()].sort((a, b) => b.n - a.n);
-    const max = Math.max(...list.map(se => se.episodes.length));
-    const totalEps = list.reduce((n, se) => n + se.episodes.length, 0);
-    app.innerHTML = `
-      <section class="hero"><h1>Saisons</h1><p>${list.length} saisons et ${totalEps} épisodes sur Radio 666, de ${list[list.length - 1].first.slice(0, 4)} à aujourd'hui. Les parties et versions alternatives sont regroupées sous leur épisode.</p>
-        ${viewToggle('cards')}</section>
-      <div class="seasons">${list.map(se => {
-        const latest = se.episodes[se.episodes.length - 1];
-        return `<a class="season" href="#/season/${se.n}">
-          <div class="season-n"><span>Saison</span><b>${se.n}</b></div>
-          <div class="season-b">
-            <div class="season-y">${seasonYears(se)}</div>
-            <div class="season-c"><b>${se.episodes.length}</b> épisode${se.episodes.length > 1 ? 's' : ''}${se.live ? ` · ${se.live} en direct` : ''} · ${se.tracks.toLocaleString('fr')} morceaux</div>
-            <div class="bar"><i style="width:${Math.round(se.episodes.length / max * 100)}%"></i></div>
-            <div class="small season-last">Dernier : ${esc(shortName(latest.main[0]))}</div>
-          </div></a>`;
-      }).join('')}</div>`;
-    scrollTo(0, 0);
   }
   function viewSeason(n) {
     const se = DB.seasons.get(n);
@@ -671,7 +576,7 @@
     const have = new Set(se.episodes.map(e => e.n));
     for (let k = 1; k <= maxEp; k++) if (!have.has(k)) missing.push(k);
     app.innerHTML = `
-      <a class="back" href="#/seasons">← Toutes les saisons</a>
+      <a class="back" href="#/shows">← Grille des saisons</a>
       <div class="detail-head nocover"><div>
         <div class="eyebrow">Saison ${n} · ${seasonYears(se)}</div>
         <h1>Saison ${n}</h1>
@@ -711,64 +616,7 @@
     return `<section class="panel"><header><div><h3>${title}</h3>${sub ? `<p>${sub}</p>` : ''}</div>${extra}</header>${body}</section>`;
   }
 
-  function drawSongDiscover(el) {
-    const all = [...DB.songs.values()].filter(g => g.count > 0);
-    const once = all.filter(g => g.count === 1 && yearsAgo(g.first) >= 3);
-    const recentShows = mainShows().slice(0, 3);
-    const recent = []; const seen = new Set();
-    for (const s of recentShows) for (const t of s.items) if (t.type === 'track' && !seen.has(t.key)) { seen.add(t.key); recent.push({ g: t.song, s }); }
-    const gaps = all.filter(g => g.dates.length > 1).sort((a, b) => b.gap - a.gap).slice(0, 8);
-    const render = which => {
-      if (!which || which === 'rand') {
-        const g = sample(all, 1)[0];
-        const firstPlay = g.plays.slice().sort((x, y) => x.show.date.localeCompare(y.show.date))[0];
-        el.querySelector('#p-rand').innerHTML = `
-          <a class="pick" href="#/song/${encodeURIComponent(g.key)}"><span class="pick-t">${esc(g.title)}</span><span class="pick-a">${esc(g.artist || 'Artiste inconnu')}</span></a>
-          <div class="facts"><span>Passé ${plural(g.count, 'fois', 'fois')}</span><span>D'abord dans ${esc(shortName(firstPlay.show).slice(0, 60))}</span><span>${fmtDate(g.first)}</span></div>`;
-      }
-      if (!which || which === 'once') {
-        el.querySelector('#p-once').innerHTML = `<ol class="mini">${sample(once, 7).map(g => `<li>${songLink(g)}<span class="small">${g.first.slice(0, 4)}</span></li>`).join('')}</ol>`;
-      }
-    };
-    el.innerHTML = `<div class="discover">
-      ${panel('Au hasard', 'Un titre des archives, tiré au sort', '<div id="p-rand"></div>', shuffleBtn('rand'))}
-      ${panel('Passés récemment', `Dans les ${recentShows.length} dernières émissions`, `<ol class="mini">${recent.slice(0, 7).map(r => `<li>${songLink(r.g)}<a class="small" href="#/show/${r.s.slug}">${epCode(r.s) || fmtDate(r.s.day)}</a></li>`).join('')}</ol>`)}
-      ${panel('Passés une seule fois', `${once.length.toLocaleString('fr')} titres passés une seule fois, il y a au moins 3 ans`, '<div id="p-once"></div>', shuffleBtn('once'))}
-      ${panel('Le plus long retour', 'Des titres revenus après des années', `<ol class="mini">${gaps.slice(0, 7).map(g => `<li>${songLink(g)}<span class="small">${Math.round(g.gap / 365.25)} ans</span></li>`).join('')}</ol>`)}
-    </div>`;
-    render();
-    el.querySelectorAll('[data-shuffle]').forEach(b => b.onclick = () => render(b.dataset.shuffle));
-  }
 
-  function drawArtistDiscover(el) {
-    const all = [...DB.artists.values()];
-    const multi = all.filter(a => a.count >= 3);
-    const once = all.filter(a => a.count === 1);
-    const comeback = all.filter(a => a.count >= 4).sort((x, y) => x.last.localeCompare(y.last)).slice(0, 7);
-    const recentShows = mainShows().slice(0, 3);
-    const recent = []; const seen = new Set();
-    for (const s of recentShows) for (const t of s.items) { if (t.type !== 'track') continue; const a = DB.artists.get(akey(t.artist)); if (a && !seen.has(a.key)) { seen.add(a.key); recent.push(a); } }
-    const render = which => {
-      if (!which || which === 'arand') {
-        const a = sample(multi, 1)[0];
-        const top = [...DB.songs.values()].filter(g => akey(g.artist) === a.key).sort((x, y) => y.count - x.count)[0];
-        el.querySelector('#p-arand').innerHTML = `
-          <a class="pick" href="#/artist/${encodeURIComponent(a.key)}"><span class="pick-t">${esc(a.name)}</span><span class="pick-a">${top ? 'Le plus passé : ' + esc(top.title) : ''}</span></a>
-          <div class="facts"><span>${plural(a.count, 'passage')}</span><span>${plural(a.songs.size, 'titre')}</span><span>${a.first.slice(0, 4)}–${a.last.slice(0, 4)}</span></div>`;
-      }
-      if (!which || which === 'aonce') {
-        el.querySelector('#p-aonce').innerHTML = `<div class="chips">${sample(once, 14).map(a => `<a class="chip" href="#/artist/${encodeURIComponent(a.key)}">${esc(a.name)}</a>`).join('')}</div>`;
-      }
-    };
-    el.innerHTML = `<div class="discover">
-      ${panel('Au hasard', 'Un artiste passé au moins 3 fois', '<div id="p-arand"></div>', shuffleBtn('arand'))}
-      ${panel('Passés récemment', `Les artistes des ${recentShows.length} dernières émissions`, `<div class="chips">${recent.slice(0, 18).map(a => `<a class="chip" href="#/artist/${encodeURIComponent(a.key)}">${esc(a.name)}<span>${a.count}×</span></a>`).join('')}</div>`)}
-      ${panel('À ressortir', 'Passés au moins 4 fois, mais pas depuis longtemps', `<ol class="mini">${comeback.map(a => `<li>${artistLink(a)}<span class="small">dernier : ${a.last.slice(0, 4)} · ${a.count}×</span></li>`).join('')}</ol>`)}
-      ${panel('Passés une seule fois', `${once.length.toLocaleString('fr')} artistes passés une seule fois`, '<div id="p-aonce"></div>', shuffleBtn('aonce'))}
-    </div>`;
-    render();
-    el.querySelectorAll('[data-shuffle]').forEach(b => b.onclick = () => render(b.dataset.shuffle));
-  }
 
   function relatedSongsBlock(g) {
     // songs that shared shows with this one; closer in the running order = stronger link
@@ -825,6 +673,238 @@
       <div class="chips">${rel.map(x => `<a class="chip" href="#/artist/${encodeURIComponent(x.b.key)}">${esc(x.b.name)}<span>${x.nb ? `${x.nb}× juste à côté` : `${x.n} émissions`}</span></a>`).join('')}</div>`;
   }
 
+  // ---------- shows: season grid by default, list with category filters ----------
+  const NOT_SEASON = c => c !== 'Season episode' && c !== 'Music Only (duplicate)';
+  function showsState(params) {
+    const st = { view: params.get('view') || '', cat: params.get('cat') || '', q: params.get('q') || '', year: params.get('year') || '', p: params.get('p') || '', mode: params.get('mode') || '' };
+    st.list = st.view === 'list' || !!st.q || !!st.year || !!st.p || (!!st.cat && st.cat !== 'season');
+    return st;
+  }
+  function showsHref(st, over) {
+    const o = { ...st, ...over }, p = new URLSearchParams();
+    ['view', 'cat', 'q', 'year', 'p', 'mode'].forEach(k => { if (o[k]) p.set(k, o[k]); });
+    const s = p.toString();
+    return '#/shows' + (s ? '?' + s : '');
+  }
+  function showsHeader(st) {
+    const count = c => DB.shows.filter(s => s.category === c).length;
+    const nHors = DB.shows.filter(s => NOT_SEASON(s.category)).length;
+    const others = DB.cats.filter(NOT_SEASON).map(c => [c, count(c)]).sort((a, b) => b[1] - a[1]);
+    const chip = (val, label, n) => `<a class="chip ${st.cat === val ? 'on' : ''}" href="${showsHref(st, { cat: val, view: val && val !== 'season' ? 'list' : st.view })}">${esc(label)}<span>${n}</span></a>`;
+    return `
+      <section class="hero shows-hero"><h1>Émissions</h1>
+        <p>${plural(DB.shows.length, 'émission')} depuis 2012 : ${DB.seasons.size} saisons sur Radio 666, plus les invités, collabs, best of et mixes à part.</p>
+        <div class="grid-tools">
+          <div class="seg" role="group" aria-label="Affichage">
+            <a href="${showsHref(st, { view: '', cat: st.cat === 'season' ? 'season' : '', q: '', year: '', p: '' })}" class="${st.list ? '' : 'on'}">Grille des saisons</a>
+            <a href="${showsHref(st, { view: 'list' })}" class="${st.list ? 'on' : ''}">Liste</a>
+          </div>
+          <div class="filters inline">
+            <input id="fq" type="search" placeholder="Chercher une émission, un invité…" value="${esc(st.q)}" aria-label="Chercher une émission">
+            ${st.list ? `<select id="fy" aria-label="Année"><option value="">Toutes les années</option>${DB.years.map(y => `<option ${String(y) === st.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
+            <select id="fp" aria-label="Plateforme"><option value="">Toutes les plateformes</option><option value="mixcloud" ${st.p === 'mixcloud' ? 'selected' : ''}>Mixcloud</option><option value="hearthis-any" ${st.p === 'hearthis-any' ? 'selected' : ''}>Aussi sur hearthis</option><option value="hearthis" ${st.p === 'hearthis' ? 'selected' : ''}>Seulement sur hearthis</option><option value="alternate" ${st.p === 'alternate' ? 'selected' : ''}>Versions alternatives</option></select>` : ''}
+          </div>
+        </div>
+        <div class="chips catchips" role="group" aria-label="Catégories">
+          ${chip('', 'Tout', DB.shows.length)}${chip('season', 'Saisons', count('Season episode'))}${chip('hors', 'Hors saison', nHors)}
+          <span class="catsep" aria-hidden="true"></span>
+          ${others.map(([c, n]) => chip(c, cat(c), n)).join('')}
+        </div>
+      </section>`;
+  }
+  function bindShowsHeader(st) {
+    const fq = document.getElementById('fq'), fy = document.getElementById('fy'), fp = document.getElementById('fp');
+    const go = () => {
+      const v = fq.value;
+      history.replaceState(null, '', showsHref(st, { q: v.trim(), year: fy ? fy.value : st.year, p: fp ? fp.value : st.p }));
+      render();
+      const n = document.getElementById('fq'); if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(v.length, v.length); }
+    };
+    fq.addEventListener('input', debounce(go, 200));
+    if (fy) fy.addEventListener('change', go);
+    if (fp) fp.addEventListener('change', go);
+  }
+  function viewShows(params) {
+    const st = showsState(params);
+    if (!st.list) return viewSeasonGrid(params, st);
+    app.innerHTML = showsHeader(st) + '<div id="res"></div>';
+    bindShowsHeader(st);
+    const q = fold(st.q.trim());
+    const platformOk = s => !st.p || (st.p === 'hearthis-any' ? s.links.some(l => l.site === 'hearthis') : s.platform === st.p);
+    const catOk = s => !st.cat || (st.cat === 'season' ? s.category === 'Season episode' : st.cat === 'hors' ? NOT_SEASON(s.category) : s.category === st.cat);
+    const words = q.split(/\s+/).filter(Boolean);
+    const list = DB.shows.filter(s => (!words.length || words.every(w => fold(s.name).includes(w))) && catOk(s) && (!st.year || String(s.year) === st.year) && platformOk(s))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    document.getElementById('res').innerHTML = list.length ? `
+      <div class="sec-head"><h2>${plural(list.length, 'émission')}</h2><span class="count">les plus récentes d'abord</span></div>
+      <ul class="list">${list.map(s => `<li><a class="row show-row" href="#/show/${s.slug}">
+        <span class="d">${fmtDate(s.day)}</span>
+        <div><div class="n">${hl(s.name, words[0] || '')}</div><div class="c">${platformTag(s)}${esc(cat(s.category))}${s.duration ? ` · ${s.duration} min` : ''}${s.plays != null ? ` · ${s.plays.toLocaleString('fr')} écoutes` : ''}</div></div>
+        <span class="badge" title="Morceaux">${s.nTracks || '—'}</span></a></li>`).join('')}</ul>`
+      : `<div class="empty"><b>Aucune émission trouvée</b>Essayez un autre filtre.</div>`;
+    scrollTo(0, 0);
+  }
+
+  // ---------- music: songs and artists together ----------
+  function viewMusic(params) {
+    const q0 = params.get('q') || '';
+    let top = params.get('top') === 'artists' ? 'artists' : 'songs';
+    let tab = params.get('d') || 'recent';
+    app.innerHTML = `
+      <section class="hero">
+        <h1>Musique</h1>
+        <p>Je l'ai déjà passé ? Cherchez un titre ou un artiste dans toutes les tracklists depuis 2012 : où il est passé, et ce qui l'entourait.</p>
+        <div class="stats">
+          <div class="stat"><b>${DB.tracks.length.toLocaleString('fr')}</b><span>Morceaux passés</span></div>
+          <div class="stat"><b>${DB.songs.size.toLocaleString('fr')}</b><span>Titres différents</span></div>
+          <div class="stat"><b>${DB.artists.size.toLocaleString('fr')}</b><span>Artistes</span></div>
+          <div class="stat"><b>${DB.years[DB.years.length - 1]}–${DB.years[0]}</b><span>À l'antenne</span></div>
+        </div>
+        <div class="search">${searchIcon}<input id="q" type="search" placeholder="Titre ou artiste : Gorillaz, lady, daft punk around…" value="${esc(q0)}" autocomplete="off" aria-label="Chercher un titre ou un artiste"></div>
+        <p class="hint">Les mots peuvent venir du titre comme de l'artiste. Majuscules et accents ignorés. Les doublons « Music Only » sont listés mais pas comptés.</p>
+      </section>
+      <div id="res"></div>`;
+    const input = document.getElementById('q'), res = document.getElementById('res');
+    let limit = q0 ? 60 : 20;
+    const save = () => replaceParams('music', { q: input.value.trim(), top: top === 'artists' ? 'artists' : '', d: tab === 'recent' ? '' : tab });
+    const draw = () => {
+      const raw = input.value.trim(), q = fold(raw);
+      if (!q) {
+        const all = top === 'artists'
+          ? [...DB.artists.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+          : [...DB.songs.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+        res.innerHTML = `<div id="disc"></div>
+          <div class="sec-head"><h2>Les plus passés</h2>
+            <div class="seg" role="group" aria-label="Classement"><a href="#" data-top="songs" class="${top === 'songs' ? 'on' : ''}">Titres</a><a href="#" data-top="artists" class="${top === 'artists' ? 'on' : ''}">Artistes</a></div></div>
+          <ul class="list">${all.slice(0, limit).map((x, i) => top === 'artists' ? artistRow(x, '', i + 1) : songRow(x, '')).join('')}</ul>
+          ${all.length > limit ? `<button class="more" id="more">Afficher plus</button>` : ''}`;
+        drawDiscover(document.getElementById('disc'), tab, t => { tab = t; save(); });
+        res.querySelectorAll('[data-top]').forEach(a => a.onclick = e => { e.preventDefault(); top = a.dataset.top; limit = 20; save(); draw(); });
+      } else {
+        const words = q.split(/\s+/), qh = words[0];
+        const songs = [...DB.songs.values()].filter(g => words.every(w => g.search.includes(w)))
+          .sort((a, b) => b.count - a.count || a.artist.localeCompare(b.artist));
+        const arts = [...DB.artists.values()].filter(a => { const n = fold(a.name); return words.every(w => n.includes(w)); })
+          .sort((a, b) => b.count - a.count);
+        if (!songs.length && !arts.length) {
+          res.innerHTML = `<div class="empty"><b>Jamais passé</b>Rien dans les archives ne correspond à « ${esc(raw)} ».</div>`;
+          return;
+        }
+        res.innerHTML = `
+          ${arts.length ? `<div class="sec-head"><h2>${plural(arts.length, 'artiste')}</h2></div>
+            <div class="chips">${arts.slice(0, 24).map(a => `<a class="chip" href="#/artist/${encodeURIComponent(a.key)}"><b class="cn">${hl(a.name, qh)}</b><span>${a.count}×</span></a>`).join('')}${arts.length > 24 ? `<span class="small">+ ${arts.length - 24} autres</span>` : ''}</div>` : ''}
+          ${songs.length ? `<div class="sec-head"><h2>${plural(songs.length, 'titre')}</h2><span class="count">${plural(songs.reduce((n, g) => n + g.count, 0), 'passage')}</span></div>
+            <ul class="list">${songs.slice(0, limit).map(g => songRow(g, qh)).join('')}</ul>
+            ${songs.length > limit ? `<button class="more" id="more">Afficher plus (encore ${songs.length - limit})</button>` : ''}` : ''}`;
+      }
+      const m = document.getElementById('more');
+      if (m) m.onclick = () => { limit += 100; draw(); };
+    };
+    input.addEventListener('input', debounce(() => { limit = input.value.trim() ? 60 : 20; save(); draw(); }, 120));
+    draw();
+    if (!q0) input.focus({ preventScroll: true });
+  }
+  function artistRow(a, q, rank) {
+    return `<li><a class="row artist-row" href="#/artist/${encodeURIComponent(a.key)}">
+      <div>${rank ? `<span class="small">#${rank} </span>` : ''}<span class="t">${hl(a.name, q)}</span></div>
+      <span class="small hide-sm">${plural(a.songs.size, 'titre')} · ${plural(a.shows.size, 'émission')}</span>
+      <span class="badge ${a.count > 1 ? 'hot' : ''}">${a.count}×</span></a></li>`;
+  }
+
+  // compact discovery: one panel, one tab at a time
+  function drawDiscover(el, tab, onTab) {
+    const songs = [...DB.songs.values()].filter(g => g.count > 0);
+    const arts = [...DB.artists.values()];
+    const recentShows = mainShows().slice(0, 3);
+    const tabs = [['recent', 'Passés récemment'], ['once', 'Une seule fois'], ['gap', 'Le plus long retour'], ['back', 'À ressortir'], ['rand', 'Au hasard']];
+    const achip = a => `<a class="chip" href="#/artist/${encodeURIComponent(a.key)}">${esc(a.name)}<span>${a.count}×</span></a>`;
+    const body = t => {
+      if (t === 'recent') {
+        const seen = new Set(), list = [];
+        for (const s of recentShows) for (const x of s.items) { if (x.type !== 'track') continue; const a = DB.artists.get(akey(x.artist)); if (a && !seen.has(a.key)) { seen.add(a.key); list.push(a); } }
+        return { sub: `Les artistes des ${recentShows.length} dernières émissions (${recentShows.map(s => epCode(s) || fmtDate(s.day)).join(', ')})`, html: `<div class="chips tight">${list.slice(0, 30).map(achip).join('')}</div>` };
+      }
+      if (t === 'once') {
+        const os = songs.filter(g => g.count === 1 && yearsAgo(g.first) >= 3), oa = arts.filter(a => a.count === 1);
+        return { sub: `${os.length.toLocaleString('fr')} titres passés une seule fois il y a au moins 3 ans, ${oa.length.toLocaleString('fr')} artistes passés une seule fois`, shuffle: true,
+          html: `<ol class="mini cols">${sample(os, 8).map(g => `<li>${songLink(g)}<span class="small">${g.first.slice(0, 4)}</span></li>`).join('')}</ol><div class="chips tight">${sample(oa, 12).map(achip).join('')}</div>` };
+      }
+      if (t === 'gap') {
+        const gaps = songs.filter(g => g.dates.length > 1).sort((a, b) => b.gap - a.gap).slice(0, 10);
+        return { sub: 'Des titres revenus à l\'antenne après des années', html: `<ol class="mini cols">${gaps.map(g => `<li>${songLink(g)}<span class="small">${Math.round(g.gap / 365.25)} ans</span></li>`).join('')}</ol>` };
+      }
+      if (t === 'back') {
+        const cb = arts.filter(a => a.count >= 4).sort((x, y) => x.last.localeCompare(y.last)).slice(0, 10);
+        return { sub: 'Des artistes passés au moins 4 fois, mais pas depuis longtemps', html: `<ol class="mini cols">${cb.map(a => `<li>${artistLink(a)}<span class="small">dernier : ${a.last.slice(0, 4)} · ${a.count}×</span></li>`).join('')}</ol>` };
+      }
+      const g = sample(songs, 1)[0], a = sample(arts.filter(x => x.count >= 3), 1)[0];
+      const topA = [...DB.songs.values()].filter(x => akey(x.artist) === a.key).sort((x, y) => y.count - x.count)[0];
+      return { sub: 'Un titre et un artiste tirés au sort dans les archives', shuffle: true, html: `<div class="picks">
+        <div><div class="eyebrow">Titre</div><a class="pick" href="#/song/${encodeURIComponent(g.key)}"><span class="pick-t">${esc(g.title)}</span><span class="pick-a">${esc(g.artist || 'Artiste inconnu')}</span></a><div class="small">Passé ${plural(g.count, 'fois', 'fois')} · d'abord le ${fmtDate(g.first)}</div></div>
+        <div><div class="eyebrow">Artiste</div><a class="pick" href="#/artist/${encodeURIComponent(a.key)}"><span class="pick-t">${esc(a.name)}</span><span class="pick-a">${topA ? 'Le plus passé : ' + esc(topA.title) : ''}</span></a><div class="small">${plural(a.count, 'passage')} · ${a.first.slice(0, 4)}–${a.last.slice(0, 4)}</div></div></div>` };
+    };
+    const draw = () => {
+      const b = body(tab);
+      el.innerHTML = `<section class="panel dpanel">
+        <div class="dtabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-dt="${k}">${l}</button>`).join('')}</div>
+        <div class="dsub"><p>${b.sub}</p>${b.shuffle ? shuffleBtn('d') : ''}</div>
+        ${b.html}</section>`;
+      el.querySelectorAll('[data-dt]').forEach(x => x.onclick = () => { tab = x.dataset.dt; onTab(tab); draw(); });
+      const sh = el.querySelector('[data-shuffle]'); if (sh) sh.onclick = draw;
+    };
+    if (!tabs.some(([k]) => k === tab)) tab = 'recent';
+    draw();
+  }
+
+  // ---------- videos: latest videos of the channel, or its playlists ----------
+  let YT = null;
+  function viewVideos(params) {
+    if (!YT) {
+      app.innerHTML = '<div class="loading"><span class="dot"></span> Chargement des vidéos…</div>';
+      fetch('data/youtube.json', { cache: 'no-cache' }).then(r => r.json()).then(d => { YT = d; if (location.hash.startsWith('#/videos')) render(); })
+        .catch(() => { app.innerHTML = '<div class="empty"><b>Vidéos indisponibles</b>Impossible de charger la liste des vidéos.</div>'; });
+      return;
+    }
+    const view = params.get('view') === 'playlists' ? 'playlists' : 'latest';
+    const v = params.get('v') || '', pl = params.get('pl') || '';
+    const epOf = {}; Object.entries(YT.videos || {}).forEach(([slug, url]) => { const m = /v=([\w-]{11})/.exec(url); if (m) epOf[m[1]] = DB.showBySlug.get(slug); });
+    const latest = (YT.latest || []).filter(x => /^[\w-]{11}$/.test(x.id));
+    const themes = (YT.themes || []).filter(t => /^https:\/\/www\.youtube\.com\/playlist\?list=[\w-]{13,}/.test(t.url || ''));
+    const listId = u => (/list=([\w-]+)/.exec(u) || [])[1];
+    const href = o => { const p = new URLSearchParams(); const x = { view: view === 'playlists' ? 'playlists' : '', ...o }; Object.entries(x).forEach(([k, val]) => { if (val) p.set(k, val); }); const s = p.toString(); return '#/videos' + (s ? '?' + s : ''); };
+    let stage = '';
+    if (v) {
+      const it = latest.find(x => x.id === v), ep = epOf[v];
+      stage = `<div class="stage"><div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v)}?autoplay=1&rel=0" title="${esc(it ? it.title : 'Vidéo YouTube')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+        <div class="stage-b"><h2>${esc(it ? it.title : 'Vidéo')}</h2><div class="facts">${it ? `<span>${fmtDate(it.date)}</span>` : ''}${ep ? `<a href="#/show/${ep.slug}">Tracklist de l'émission →</a>` : ''}<a href="https://www.youtube.com/watch?v=${esc(v)}" target="_blank" rel="noopener">Voir sur YouTube ↗</a><a href="${href({})}">✕ Fermer</a></div></div></div>`;
+    } else if (pl) {
+      const t = themes.find(x => listId(x.url) === pl);
+      stage = `<div class="stage"><div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=${esc(pl)}&rel=0" title="${esc(t ? t.title : 'Playlist YouTube')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+        <div class="stage-b"><h2>${esc(t ? t.title : 'Playlist')}</h2><div class="facts">${t && t.videos ? `<span>${plural(t.videos, 'vidéo')}</span>` : ''}<a href="https://www.youtube.com/playlist?list=${esc(pl)}" target="_blank" rel="noopener">Voir sur YouTube ↗</a><a href="${href({})}">✕ Fermer</a></div></div></div>`;
+    }
+    let body;
+    if (view === 'latest') {
+      body = latest.length ? `<div class="vcards">${latest.map(x => { const ep = epOf[x.id]; return `<a class="vcard ${x.id === v ? 'on' : ''}" href="${href({ v: x.id })}">
+          <div class="thumb"><img src="https://i.ytimg.com/vi/${esc(x.id)}/mqdefault.jpg" alt="" loading="lazy" width="320" height="180" onerror="this.remove()"><i class="vplay" aria-hidden="true">▶</i></div>
+          <div class="vcard-b"><div class="vcard-t">${esc(x.title)}</div><div class="small">${fmtDate(x.date)}${ep ? ` · ${esc(epCode(ep) || cat(ep.category))}` : ''}</div></div></a>`; }).join('')}</div>`
+        : '<div class="empty"><b>Pas encore de vidéos</b>Elles apparaîtront à la prochaine mise à jour.</div>';
+    } else {
+      const groups = [...new Set(themes.map(t => t.group))];
+      body = groups.map(g => { const ts = themes.filter(t => t.group === g); return `<div class="sec-head"><h2>${esc(g)}</h2><span class="count">${plural(ts.length, 'playlist')}</span></div>
+        <ul class="list">${ts.map(t => `<li><a class="row show-row ${listId(t.url) === pl ? 'on' : ''}" href="${href({ pl: listId(t.url) })}"><span class="d">▶</span>
+          <div><div class="n">${esc(t.title)}</div><div class="small">Playlist YouTube</div></div><span class="badge">${t.videos ? plural(t.videos, 'vidéo') : '—'}</span></a></li>`).join('')}</ul>`; }).join('');
+    }
+    app.innerHTML = `
+      <section class="hero"><h1>Vidéos</h1>
+        <p>Les mixes en vidéo et les playlists de la chaîne <a href="https://www.youtube.com/@lafabrock" target="_blank" rel="noopener">YouTube de La fabrock</a>.</p>
+        <div class="grid-tools"><div class="seg" role="group" aria-label="Affichage">
+          <a href="#/videos" class="${view === 'latest' ? 'on' : ''}">Dernières vidéos</a><a href="#/videos?view=playlists" class="${view === 'playlists' ? 'on' : ''}">Playlists</a></div>
+          <a class="btn ghost" href="https://www.youtube.com/@lafabrock?sub_confirmation=1" target="_blank" rel="noopener">S'abonner à la chaîne ↗</a></div>
+      </section>
+      ${stage}${body}`;
+    if (stage) document.querySelector('.stage').scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
+  }
+
   // ---------- episode navigation ----------
   function epEntry(season, ep) {
     const se = DB.seasons.get(season); if (!se) return null;
@@ -848,7 +928,7 @@
       ${btn(nextSe, nS, `Épisode ${s.episode}, saison suivante`, 'd', 'shift+ArrowRight')}
       ${btn(nextEp, s.season, 'Épisode suivant', 'r', 'ArrowRight')}
     </nav>
-    <div class="across"><span class="small">L'épisode ${s.episode} dans chaque saison :</span>${nums.map(n => { const e = epEntry(n, s.episode); return e ? `<a class="chip ${n === s.season ? 'on' : ''}" href="#/show/${e.main[0].slug}">S${n}</a>` : `<span class="chip off">S${n}</span>`; }).join('')}<a class="small" href="#/seasons?view=grid&s=${s.season}&e=${s.episode}">Voir dans la grille →</a></div>`;
+    <div class="across"><span class="small">L'épisode ${s.episode} dans chaque saison :</span>${nums.map(n => { const e = epEntry(n, s.episode); return e ? `<a class="chip ${n === s.season ? 'on' : ''}" href="#/show/${e.main[0].slug}">S${n}</a>` : `<span class="chip off">S${n}</span>`; }).join('')}<a class="small" href="#/shows?s=${s.season}&e=${s.episode}">Voir dans la grille →</a></div>`;
   }
   addEventListener('keydown', e => {
     if (!location.hash.startsWith('#/show/') || /input|select|textarea/i.test(document.activeElement.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -859,10 +939,7 @@
   });
 
   // ---------- season grid ----------
-  function viewToggle(on) {
-    return `<div class="seg" role="group" aria-label="Affichage"><a href="#/seasons" class="${on === 'cards' ? 'on' : ''}">Cartes</a><a href="#/seasons?view=grid" class="${on === 'grid' ? 'on' : ''}">Grille</a></div>`;
-  }
-  function viewSeasonGrid(params) {
+  function viewSeasonGrid(params, st) {
     const list = [...DB.seasons.values()].sort((a, b) => b.n - a.n);
     const maxEp = Math.max(...list.map(se => Math.max(...se.episodes.map(e => e.n))));
     const minEp = Math.min(...list.map(se => Math.min(...se.episodes.map(e => e.n))));
@@ -870,15 +947,14 @@
     const covers = params.get('mode') !== 'compact';
     const maxTr = Math.max(...list.flatMap(se => se.episodes.map(e => e.main.reduce((n, s) => n + s.nTracks, 0))));
     app.innerHTML = `
-      <section class="hero"><h1>Saisons</h1><p>Tous les épisodes sur une grille : les saisons en lignes, les numéros d'épisode en colonnes. Faites glisser, défilez ou utilisez les flèches pour vous déplacer.</p>
-        <div class="grid-tools">${viewToggle('grid')}
-          <div class="seg" role="group" aria-label="Densité"><a href="#/seasons?view=grid" class="${covers ? 'on' : ''}">Pochettes</a><a href="#/seasons?view=grid&mode=compact" class="${covers ? '' : 'on'}">Compact</a></div>
+      ${showsHeader(st)}
+        <div class="grid-tools sub">
+          <div class="seg" role="group" aria-label="Densité"><a href="${showsHref(st, { mode: '' })}" class="${covers ? 'on' : ''}">Pochettes</a><a href="${showsHref(st, { mode: 'compact' })}" class="${covers ? '' : 'on'}">Compact</a></div>
           <div class="pan" role="group" aria-label="Se déplacer dans la grille">
             <button data-pan="left" aria-label="Épisodes précédents">←</button><button data-pan="up" aria-label="Saisons plus récentes">↑</button><button data-pan="down" aria-label="Saisons plus anciennes">↓</button><button data-pan="right" aria-label="Épisodes suivants">→</button>
           </div>
         </div>
-        <div class="chips rowjump">${list.map(se => `<button class="chip" data-row="${se.n}">S${se.n}<span>${se.episodes.length}</span></button>`).join('')}</div>
-      </section>
+        <div class="chips rowjump"><span class="small">Aller à la saison :</span>${list.map(se => `<button class="chip" data-row="${se.n}">S${se.n}<span>${se.episodes.length}</span></button>`).join('')}</div>
       <div class="sgrid-wrap ${covers ? '' : 'compact'}" id="sgw" tabindex="0" aria-label="Grille des saisons">
         <div class="sgrid" style="--cols:${eps.length}">
           <div class="sg-corner">S \\ E</div>
@@ -897,6 +973,7 @@
         </div>
       </div>
       <p class="small">« +1 » signale une partie supplémentaire ou une version alternative. ${covers ? 'Le mode compact colore chaque épisode selon son nombre de morceaux.' : 'Plus une case est foncée, plus l\'épisode a de morceaux.'}</p>`;
+    bindShowsHeader(st);
     const w = document.getElementById('sgw');
     // drag to pan
     let drag = null;
@@ -917,39 +994,10 @@
       const c = w.querySelector(`.sg-cell[data-s="${fs}"][data-e="${fe}"]`);
       if (c) { c.classList.add('focus'); setTimeout(() => { w.scrollTo({ left: c.offsetLeft - w.clientWidth / 2 + c.offsetWidth / 2, top: c.offsetTop - w.clientHeight / 2 + c.offsetHeight / 2 }); }, 30); }
     }
-    w.focus({ preventScroll: true });
+    if (!document.activeElement || document.activeElement.id !== 'fq') w.focus({ preventScroll: true });
     scrollTo(0, 0);
   }
 
-  function viewArtists(params) {
-    const q0 = params.get('q') || '';
-    app.innerHTML = `
-      <section class="hero"><h1>Artistes</h1><p>${plural(DB.artists.size, 'artiste')}, classés par nombre de passages.</p></section>
-      <div id="adisc"></div>
-      <div class="sec-head"><h2>Tous les artistes</h2><span class="count">les plus passés d'abord</span></div>
-      <div class="filters"><input id="aq" type="search" placeholder="Filtrer les artistes…" value="${esc(q0)}" aria-label="Filtrer les artistes"></div>
-      <div id="res"></div>`;
-    drawArtistDiscover(document.getElementById('adisc'));
-    const aq = document.getElementById('aq'), res = document.getElementById('res');
-    const all = [...DB.artists.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-    let limit = 100;
-    const draw = () => {
-      const q = fold(aq.value.trim());
-      const list = q ? all.filter(a => fold(a.name).includes(q)) : all;
-      replaceParams('artists', { q: aq.value.trim() });
-      res.innerHTML = list.length ? `
-        <ul class="list">${list.slice(0, limit).map((a, i) => `<li><a class="row artist-row" href="#/artist/${encodeURIComponent(a.key)}">
-          <div><span class="small">${q ? '' : `#${i + 1} `}</span><span class="t">${hl(a.name, q)}</span></div>
-          <span class="small hide-sm">${plural(a.songs.size, 'titre')} · ${plural(a.shows.size, 'émission')}</span>
-          <span class="badge ${a.count > 1 ? 'hot' : ''}">${a.count}×</span></a></li>`).join('')}</ul>
-        ${list.length > limit ? `<button class="more" id="more">Afficher plus (encore ${list.length - limit})</button>` : ''}`
-        : `<div class="empty"><b>Aucun artiste trouvé</b></div>`;
-      const m = document.getElementById('more');
-      if (m) m.onclick = () => { limit += 200; draw(); };
-    };
-    aq.addEventListener('input', debounce(() => { limit = 100; draw(); }, 120));
-    draw();
-  }
 
   function viewArtist(key) {
     const a = DB.artists.get(key);
@@ -957,11 +1005,11 @@
     if (!songs.length) return notFound('Cet artiste n\'est pas dans les archives.');
     const name = a ? a.name : songs[0].artist;
     app.innerHTML = `
-      <a class="back" href="#/artists">← Tous les artistes</a>
+      <a class="back" href="#/music?top=artists">← Musique</a>
       <div class="detail-head nocover"><div>
         <div class="eyebrow">Artiste</div><h1>${esc(name)}</h1>
         <div class="facts"><span>${plural(a ? a.count : 0, 'passage')}</span><span>${plural(songs.length, 'titre')}</span><span>${plural(a ? a.shows.size : 0, 'émission')}</span>
-        <a href="#/songs?q=${encodeURIComponent(name)}">Chercher aussi les feats et remixes →</a></div>
+        <a href="#/music?q=${encodeURIComponent(name)}">Chercher aussi les feats et remixes →</a></div>
       </div></div>
       ${a ? artistTimeline(a) : ''}
       ${a ? relatedArtistsBlock(a) : ''}
@@ -971,7 +1019,7 @@
   }
 
   function notFound(msg) {
-    app.innerHTML = `<div class="empty"><b>Introuvable</b>${esc(msg)}<br><br><a href="#/songs">Retour à la recherche</a></div>`;
+    app.innerHTML = `<div class="empty"><b>Introuvable</b>${esc(msg)}<br><br><a href="#/music">Retour à la recherche</a></div>`;
   }
 
   // ---------- weekly random show ----------
