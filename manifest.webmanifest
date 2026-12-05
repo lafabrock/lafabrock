@@ -1,0 +1,22 @@
+{
+ "name": "La fabrock — les archives",
+ "short_name": "La fabrock",
+ "description": "Les archives de La fabrock, l'émission de Radio 666 : tracklists, recherche, vidéos et morceaux à venir.",
+ "lang": "fr",
+ "start_url": "./#/home",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#121110",
+ "theme_color": "#121110",
+ "icons": [
+  {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+  {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+  {"src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+  {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+ ],
+ "shortcuts": [
+  {"name": "Émissions", "url": "./#/shows", "icons": [{"src": "icons/icon-192.png", "sizes": "192x192"}]},
+  {"name": "Musique", "url": "./#/music", "icons": [{"src": "icons/icon-192.png", "sizes": "192x192"}]},
+  {"name": "À venir", "url": "./#/upcoming", "icons": [{"src": "icons/icon-192.png", "sizes": "192x192"}]}
+ ]
+}

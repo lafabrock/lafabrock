@@ -86,6 +86,8 @@ HEAD = '''<!doctype html>
 <meta property="og:url" content="{url}">
 {image}<meta name="twitter:card" content="{card}">
 <link rel="icon" href="{rel}favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="{rel}manifest.webmanifest">
+<meta name="theme-color" content="#121110">
 <link rel="preconnect" href="https://api.fontshare.com">
 <link href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@700,800&f[]=satoshi@400,500,700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{rel}style.css">

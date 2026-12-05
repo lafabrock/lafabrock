@@ -477,3 +477,5 @@ a.ptag { text-decoration: none; }
 .reuse-row .t { font-weight: 700; color: var(--text); }
 .reuse-row .a { color: var(--muted); }
 .reuse-row .meta { font-size: var(--text-xs); color: var(--faint); margin-top: 3px; }
+
+.install-btn { margin-top: 12px; }

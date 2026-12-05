@@ -1197,10 +1197,24 @@
     .then(raw => {
       DB = build(raw);
       document.getElementById('foot').innerHTML = `Données mises à jour le ${fmtDate(raw.updated)} · ${plural(DB.shows.length, 'émission')} · Tracklists issues de Mixcloud et hearthis · <a href="show/">Liste de toutes les émissions</a><br>Suivre La fabrock : <a href="https://www.facebook.com/lafabrock" target="_blank" rel="noopener">Facebook</a> · <a href="https://www.youtube.com/@lafabrock" target="_blank" rel="noopener">YouTube</a> · <a href="https://www.instagram.com/lafabrockradio/" target="_blank" rel="noopener">Instagram</a>`;
+      installBtn();
       render();
     })
     .catch(e => {
       app.innerHTML = `<div class="empty"><b>Impossible de charger les données</b>data/shows.json est absent, ou la page a été ouverte sans serveur web (${esc(e.message)}).</div>`;
     });
   addEventListener('hashchange', render);
+
+  // ---------- installable app (PWA) ----------
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Chrome offers to install: show an « Installer l'appli » button in the footer
+  let installPrompt = null;
+  function installBtn() {
+    const foot = document.getElementById('foot');
+    if (!installPrompt || !foot || !foot.textContent.trim() || document.getElementById('install')) return;
+    foot.insertAdjacentHTML('beforeend', '<br><button class="btn ghost install-btn" id="install" type="button">📲 Installer l\'appli La fabrock</button>');
+    document.getElementById('install').onclick = async () => { const p = installPrompt; installPrompt = null; p.prompt(); await p.userChoice.catch(() => {}); document.getElementById('install')?.remove(); };
+  }
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; installBtn(); });
+  addEventListener('appinstalled', () => { installPrompt = null; document.getElementById('install')?.remove(); });
 })();
