@@ -1,0 +1,39 @@
+name: Liste « À réutiliser »
+
+# Le bouton « + » du site ouvre une issue pré-remplie ; la valider ajoute le
+# morceau à la liste, la fermer le retire. Seules les issues de personnes ayant
+# des droits sur le dépôt comptent (voir tools/reuse.py).
+on:
+  issues:
+    types: [opened, edited, closed, reopened, deleted]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  issues: read
+
+concurrency:
+  group: archive-commits
+  cancel-in-progress: false
+
+jobs:
+  reuse:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.body, '<!-- reuse')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rebuild data/reuse.json from the open issues
+        run: python3 tools/reuse.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit the list (if changed)
+        run: |
+          git config user.name "fabrock-bot"
+          git config user.email "actions@github.com"
+          git add data/reuse.json
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: liste à réutiliser [skip ci]"
+          git pull --rebase -q origin main
+          git push

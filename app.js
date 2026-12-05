@@ -148,6 +148,14 @@
       history.replaceState(null, '', '#/show/' + DB.legacy.get(+p1).slug + (q ? '?' + q : ''));
       return render();
     }
+    // ?moi=1 shows the « + À réutiliser » buttons on this device, ?moi=0 hides them
+    if (params.has('moi')) {
+      try { if (params.get('moi') === '1') localStorage.setItem('fabrock-moi', '1'); else localStorage.removeItem('fabrock-moi'); } catch (e) {}
+      const np = new URLSearchParams(params); np.delete('moi');
+      const q = np.toString();
+      history.replaceState(null, '', '#/' + parts.join('/') + (q ? '?' + q : ''));
+      return render();
+    }
     // old sections, now merged: Saisons -> Émissions, Titres/Artistes -> Musique
     const old = { seasons: 'shows', songs: 'music', artists: 'music' }[p0];
     if (old) {
@@ -344,7 +352,7 @@
           <span>Passé ${plural(g.count, 'fois', 'fois')}</span>
           <span>Première fois : ${fmtDate(plays[plays.length - 1].show.day)}</span>
           <span>Dernière fois : ${fmtDate(plays[0].show.day)}</span>
-        </div></div></div>
+        </div>${reuseBtn(g, plays[0].show, true) ? `<div class="btns">${reuseBtn(g, plays[0].show, true)}</div>` : ''}</div></div>
       ${relatedSongsBlock(g)}
       <div class="sec-head"><h2>Tous les passages</h2><span class="count">avec ce qui passait avant et après</span></div>
       <div class="list">${plays.map(p => `
@@ -401,7 +409,7 @@
         ${s.items.map(t => t.type === 'track'
           ? `<tr data-sec="${tsSec(t.ts) ?? ''}"><td class="num">${++n}</td><td class="time">${jumpable(s, t) ? `<button class="jump" data-play="${tsSec(t.ts)}" aria-label="Écouter à partir de ${esc(t.ts)}">▶ ${esc(t.ts)}</button>` : esc(t.ts)}</td>
               <td>${jumpable(s, t) ? `<button class="songjump" data-play="${tsSec(t.ts)}" title="Écouter à partir de ${esc(t.ts)}">` : `<a href="#/song/${encodeURIComponent(t.key)}">`}<span class="tt">${esc(t.title)}</span><br><span class="ta">${esc(t.artist)}</span>${jumpable(s, t) ? '</button>' : '</a>'}</td>
-              <td class="r"><a class="badge ${t.song.count > 1 ? 'hot' : ''}" href="#/song/${encodeURIComponent(t.key)}" title="${t.counted ? 'Nombre de passages : voir chaque passage' : 'Déjà compté dans l\'émission originale'}">${t.song.count}×</a></td></tr>`
+              <td class="r">${reuseBtn(t, s)}<a class="badge ${t.song.count > 1 ? 'hot' : ''}" href="#/song/${encodeURIComponent(t.key)}" title="${t.counted ? 'Nombre de passages : voir chaque passage' : 'Déjà compté dans l\'émission originale'}">${t.song.count}×</a></td></tr>`
           : `<tr class="seg" data-sec="${tsSec(t.ts) ?? ''}"><td class="num"></td><td class="time">${jumpable(s, t) ? `<button class="jump" data-play="${tsSec(t.ts)}">▶ ${esc(t.ts)}</button>` : esc(t.ts)}</td><td colspan="2">${esc(t.title)}</td></tr>`).join('')}
         </tbody></table>` : `<div class="empty"><b>Pas de tracklist</b>${s.version_of ? 'Cette version n\'a pas de tracklist propre. Voir l\'émission originale plus haut.' : 'La liste des morceaux de cette émission n\'est pas disponible.'}</div>`}
       <div class="sec-head">
@@ -424,6 +432,47 @@
 
   // ---------- Spotify playlist kit: everything needed to build an episode playlist by hand ----------
   const SITE = 'https://lafabrock.github.io/lafabrock/';
+  // ---------- « À réutiliser »: songs marked for a future show (GitHub issues -> data/reuse.json) ----------
+  let REUSE = { items: [] };
+  const REPO_URL = 'https://github.com/lafabrock/lafabrock';
+  const isOwner = () => { try { return localStorage.getItem('fabrock-moi') === '1'; } catch (e) { return false; } };
+  const reuseItem = key => REUSE.items.find(x => x.key === key);
+  const pendingKeys = () => { try { return JSON.parse(sessionStorage.getItem('fabrock-pending') || '[]'); } catch (e) { return []; } };
+  function reuseIssueUrl(t, s) {
+    const d = { key: t.key, artist: t.artist, title: t.title, show: s ? s.slug : '' };
+    const body = `<!-- reuse ${JSON.stringify(d)} -->\n**${t.artist ? t.artist + ' — ' : ''}${t.title}**\n${s ? `Repéré dans : ${s.name}\n${SITE}show/${s.slug}/` : ''}\n\nNote (facultatif, à écrire sous cette ligne) :\n`;
+    return `${REPO_URL}/issues/new?labels=${encodeURIComponent('à réutiliser')}&title=${encodeURIComponent('À réutiliser : ' + (t.artist ? t.artist + ' — ' : '') + t.title)}&body=${encodeURIComponent(body)}`;
+  }
+  // the « + » button, shown only on the owner's devices
+  function reuseBtn(t, s, big) {
+    if (!isOwner() || !t.key) return '';
+    const it = reuseItem(t.key);
+    if (it) return `<a class="rbtn on ${big ? 'big' : ''}" href="#/upcoming?view=reuse" title="Déjà dans « À réutiliser »">✓${big ? ' À réutiliser' : ''}</a>`;
+    if (pendingKeys().includes(t.key)) return `<span class="rbtn wait ${big ? 'big' : ''}" title="Ajout en cours (1 à 2 minutes)">⏳${big ? ' Ajout en cours' : ''}</span>`;
+    return `<a class="rbtn ${big ? 'big' : ''}" href="${esc(reuseIssueUrl(t, s))}" target="_blank" rel="noopener" data-rkey="${esc(t.key)}" title="Ajouter à « À réutiliser » (ouvre GitHub, puis « Submit new issue »)">+${big ? ' À réutiliser' : ''}</a>`;
+  }
+  // after a click, show the button as pending until the list is updated
+  addEventListener('click', e => {
+    const a = e.target.closest('a[data-rkey]'); if (!a) return;
+    const p = pendingKeys(); p.push(a.dataset.rkey);
+    try { sessionStorage.setItem('fabrock-pending', JSON.stringify(p)); } catch (x) {}
+    const big = a.classList.contains('big');
+    setTimeout(() => { a.outerHTML = `<span class="rbtn wait ${big ? 'big' : ''}" title="Ajout en cours (1 à 2 minutes)">⏳${big ? ' Ajout en cours' : ''}</span>`; }, 0);
+  });
+  function reuseList() {
+    const items = REUSE.items;
+    if (!items.length) return `<div class="empty"><b>La liste est vide</b>${isOwner() ? 'En écoutant une émission, cliquez sur « + » à côté d\'un morceau pour l\'ajouter ici.' : 'Aucun morceau pour l\'instant.'}</div>`;
+    return `<ul class="list">${items.map(x => {
+      const g = x.key && DB.songs.get(x.key), s = x.show && DB.showBySlug.get(x.show);
+      const name = `<span class="t">${esc(x.title)}</span> <span class="a">· ${esc(x.artist || 'Artiste inconnu')}</span>`;
+      return `<li><div class="row reuse-row">
+        <div><div>${g ? `<a href="#/song/${encodeURIComponent(g.key)}">${name}</a>` : name}</div>
+          <div class="meta">${s ? `repéré dans <a href="#/show/${s.slug}">${esc(epCode(s) || shortName(s))}</a> · ` : ''}ajouté le ${fmtDate(x.date)}${g ? ` · passé ${plural(g.count, 'fois', 'fois')}` : ''}</div>
+          ${x.note ? `<div class="reuse-note">${esc(x.note)}</div>` : ''}</div>
+        ${isOwner() ? `<a class="small" href="${esc(x.url)}" target="_blank" rel="noopener" title="Fermer l'issue sur GitHub pour retirer ce morceau">Retirer ↗</a>` : '<span></span>'}
+      </div></li>`;
+    }).join('')}</ul>`;
+  }
   const kitData = s => {
     const code = s.season != null && s.episode != null ? `S${String(s.season).padStart(2, '0')}E${String(s.episode).padStart(2, '0')}` : '';
     const page = SITE + 'show/' + s.slug + '/';
@@ -949,12 +998,22 @@
     if (!ytReady()) return;
     const list = (YT.upcoming || []).filter(x => /^[\w-]{11}$/.test(x.id));
     const v = params.get('v') || '';
+    const seg = on => `<div class="seg" role="group" aria-label="Listes"><a href="#/upcoming" class="${on === 'yt' ? 'on' : ''}">Repérés sur YouTube<span class="segn">${list.length}</span></a><a href="#/upcoming?view=reuse" class="${on === 'reuse' ? 'on' : ''}">À réutiliser<span class="segn">${REUSE.items.length}</span></a></div>`;
+    if (params.get('view') === 'reuse') {
+      app.innerHTML = `
+        <section class="hero"><h1>À venir</h1>
+          <p>Des morceaux déjà passés dans les archives, mis de côté pour les rejouer dans une prochaine émission.</p>
+          <div class="grid-tools">${seg('reuse')}</div></section>
+        ${reuseList()}`;
+      scrollTo(0, 0); return;
+    }
     const pid = YT.upcoming_playlist;
     const it = list.find(x => x.id === v);
     const tag = x => { const r = inArchive(x); return r ? (r.song ? `<a class="ptag hot" href="#/song/${encodeURIComponent(r.song.key)}" title="Voir les passages">Déjà passé ${r.song.count}×</a>` : `<a class="ptag" href="#/artist/${encodeURIComponent(r.artist.key)}" title="Voir l'artiste">Artiste passé ${r.artist.count}×</a>`) : '<span class="ptag new">Jamais passé</span>'; };
     app.innerHTML = `
       <section class="hero"><h1>À venir</h1>
         <p>Les morceaux repérés pour les prochaines émissions, tirés de la playlist YouTube <a href="https://www.youtube.com/playlist?list=${esc(pid || '')}" target="_blank" rel="noopener">La fabrock likes…</a> Les étiquettes disent s'ils sont déjà passés à l'antenne.</p>
+        <div class="grid-tools">${seg('yt')}</div>
         ${pid ? `<div class="grid-tools"><a class="btn" href="${'#/upcoming?v=' + (list[0] ? list[0].id : '')}">▶ Tout écouter</a><a class="btn ghost" href="https://www.youtube.com/playlist?list=${esc(pid)}" target="_blank" rel="noopener">La playlist sur YouTube ↗</a></div>` : ''}
       </section>
       ${v ? `<div class="stage"><div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v)}?autoplay=1&rel=0${pid ? '&list=' + esc(pid) : ''}" title="${esc(it ? it.title : 'Vidéo YouTube')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
@@ -1127,6 +1186,12 @@
   }
 
   // ---------- boot ----------
+  fetch('data/reuse.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d || !Array.isArray(d.items)) return;
+    REUSE = d;
+    try { sessionStorage.setItem('fabrock-pending', JSON.stringify(pendingKeys().filter(k => !reuseItem(k)))); } catch (e) {}
+    if (DB) render();
+  }).catch(() => {});
   fetch('data/shows.json', { cache: 'no-cache' })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(raw => {

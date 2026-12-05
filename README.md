@@ -112,5 +112,18 @@ Le site est public et indexable. Pour accélérer sa prise en compte par Google,
 `https://lafabrock.github.io/lafabrock/` dans Google Search Console et y soumettre
 `https://lafabrock.github.io/lafabrock/sitemap.xml`.
 
+## Liste « À réutiliser » (onglet À venir)
+Pour mettre de côté un morceau déjà passé et le rejouer plus tard :
+1. Une fois par appareil, ouvrir `https://lafabrock.github.io/lafabrock/#/home?moi=1` : les boutons
+   « + » apparaissent à côté des morceaux (tracklists et pages de titre), sur cet appareil seulement.
+   `?moi=0` les masque.
+2. Cliquer sur « + » : GitHub s'ouvre avec une issue pré-remplie ; ajouter une note si besoin, puis
+   « Submit new issue ». Le morceau apparaît dans À venir → À réutiliser en 1 à 2 minutes.
+3. Pour le retirer (une fois rejoué), fermer l'issue (lien « Retirer » dans la liste).
+
+`tools/reuse.py`, lancé par `.github/workflows/reuse.yml` à chaque changement d'issue, écrit
+`data/reuse.json`. Seules les issues ouvertes par quelqu'un qui a des droits sur le dépôt comptent :
+celles d'un inconnu sont ignorées.
+
 ## Tester en local
 Le site doit être servi en HTTP : `python3 -m http.server 8000` puis http://localhost:8000
