@@ -197,29 +197,123 @@
  ],
  "latest": [
   {
+   "id": "_TAfj48KR0w",
+   "title": "La fabrock | s14e06 | Assassin, Angèle, Booba, Bicep, Meshell Ndegeocello, Dead Kennedys",
+   "date": "2026-12-03"
+  },
+  {
    "id": "7PPj3U7IGAA",
-   "title": "La fabrock | s14e08 | Missy Elliott, Daniel Balavoine, Bérurier Noir, Czarface, The Chemical Brother",
-   "date": "2026-12-04"
+   "title": "La fabrock | s14e08 | Missy Elliott, Daniel Balavoine, Bérurier Noir, Czarface",
+   "date": "2026-12-02"
   },
   {
    "id": "giLSvLXWas4",
-   "title": "La fabrock | s14e07 | Live | Justice, Skepta, Royal Blood, Charlotte Adigéry & Bolis Pupul, Anthrax",
-   "date": "2026-11-29"
-  },
-  {
-   "id": "_TAfj48KR0w",
-   "title": "La fabrock | s14e06 | Assassin, Angèle, Booba, Bicep, Meshell Ndegeocello, Dead Kennedys",
-   "date": "2026-11-15"
+   "title": "La fabrock | s14e07 | Justice, Skepta, Royal Blood, Charlotte Adigéry & Bolis Pupul, Anthrax",
+   "date": "2026-11-19"
   },
   {
    "id": "ojN5DAmTblM",
    "title": "La fabrock | s14e05 | John Legend, Dead Kennedys, grandson, The Beatles, OOGO & Blanka, Agnes Obel",
-   "date": "2026-11-04"
+   "date": "2026-11-11"
   },
   {
    "id": "eXs5cXNpY98",
-   "title": "The Black Lips Interview by La fabrock – May 2016, Le Cargo, Caen, France",
+   "title": "The Black Lips Interview by La fabrock",
    "date": "2016-06-14"
+  }
+ ],
+ "_comment_upcoming": "« upcoming_playlist » : la playlist YouTube publique des morceaux repérés (onglet « À venir » du site). « upcoming » : son contenu, relu à chaque mise à jour (les 15 premières vidéos de la playlist, dans son ordre).",
+ "upcoming_playlist": "PLL0YrBk6t1z4",
+ "upcoming": [
+  {
+   "id": "dc3pxlFvXk8",
+   "title": "Nia Archives - emotional junglist across tha pond ! 🇺🇸 🇨🇦",
+   "author": "Nia Archives",
+   "date": "2026-11-19"
+  },
+  {
+   "id": "PYNOEvYHMFs",
+   "title": "Cécile McLorin Salvant - Being Alive (Official Video)",
+   "author": "Cecile McLorin Salvant",
+   "date": "2026-06-26"
+  },
+  {
+   "id": "ypvPAnRQ5_0",
+   "title": "Fabe , East - Mots vrais",
+   "author": "perlesraresdurap",
+   "date": "2008-06-26"
+  },
+  {
+   "id": "jPlbxakzHfk",
+   "title": "10.  Fabe - L'impertinent",
+   "author": "FGales",
+   "date": "2013-12-04"
+  },
+  {
+   "id": "dElRVQFqj-k",
+   "title": "Bruno Mars - Marry You (Official Lyric Video)",
+   "author": "Bruno Mars",
+   "date": "2020-10-02"
+  },
+  {
+   "id": "pk9T9f71e0k",
+   "title": "La Clinique - La playa [Official Music Video]",
+   "author": "La Clinique",
+   "date": "2012-03-27"
+  },
+  {
+   "id": "rHndTsCSXdc",
+   "title": "Charlotte Adigéry & Bolis Pupul - From Healer to Dealer (Official Video)",
+   "author": "Charlotte Adigéry & Bolis Pupul",
+   "date": "2026-11-03"
+  },
+  {
+   "id": "dsAFJIGvbU8",
+   "title": "One Day / Reckoning Song (Wankelmut Remix) [Radio Edit] -  Asaf Avidan & The Mojos mit Lyrics",
+   "author": "Not4Craft",
+   "date": "2012-07-31"
+  },
+  {
+   "id": "rCdAZVj97Ao",
+   "title": "Anti, Anti, Anti",
+   "author": "The Consumers - Topic",
+   "date": "2015-02-21"
+  },
+  {
+   "id": "5dPwBWvmcbQ",
+   "title": "Justice - Flower In A Hurricane (ft Tame Impala, SZA, King Gizzard & the Lizard Wizard) [from GTAVI]",
+   "author": "Justice",
+   "date": "2026-10-15"
+  },
+  {
+   "id": "xKH3Hj4lqLs",
+   "title": "grandson - BRAINROT [Official Video]",
+   "author": "grandson",
+   "date": "2025-05-30"
+  },
+  {
+   "id": "e9vOk0-FNAk",
+   "title": "LOCATION - SAMPA THE GREAT (OFFICIAL VISUALIZER)",
+   "author": "Sampa The Great",
+   "date": "2026-10-07"
+  },
+  {
+   "id": "Q6vpficnozY",
+   "title": "NeS - MAIS T KI (feat. BU$HI) (clip officiel)",
+   "author": "NeS",
+   "date": "2026-08-27"
+  },
+  {
+   "id": "ezIBNjS1T1s",
+   "title": "Portraits - Glitch",
+   "author": "Portraits",
+   "date": "2026-08-21"
+  },
+  {
+   "id": "HtjOiRrpYag",
+   "title": "Boko Yout - IMAGINE (Official Video)",
+   "author": "Boko Yout",
+   "date": "2026-08-26"
   }
  ]
 }

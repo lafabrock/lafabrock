@@ -10,6 +10,8 @@ and adds every video whose title names an episode: "s14e05", "S14E05" or, when t
 title also contains "fabrock" or starts with it, a 4-digit code such as "1405".
 It also keeps "latest": the newest videos of the channel (id, title, date), newest
 first, for the "Vidéos" tab of the site.
+"upcoming": the videos of the public playlist named in "upcoming_playlist" (tracks
+spotted for the next shows, "À venir" tab), as the playlist feed lists them (first 15).
 apply() adds a "YouTube" listening link to the matching shows.
 """
 import json, os, re, xml.etree.ElementTree as ET
@@ -44,9 +46,42 @@ def code_of(title):
     return None
 
 
+def read_feed(url, session=None):
+    import requests
+    r = (session or requests).get(url, timeout=30, headers={'User-Agent': 'Mozilla/5.0'})
+    r.raise_for_status()
+    return ET.fromstring(r.content)
+
+
+def fetch_upcoming(reg, session=None):
+    """Refresh "upcoming" from the public playlist. Returns True when it changed."""
+    pid = reg.get('upcoming_playlist')
+    if not pid:
+        return False
+    try:
+        root = read_feed('https://www.youtube.com/feeds/videos.xml?playlist_id=' + pid, session)
+    except Exception as e:
+        print('YouTube: upcoming playlist not read, kept as it was (' + str(e)[:80] + ')')
+        return False
+    items = []
+    for entry in root.findall('a:entry', NS):
+        vid = entry.findtext('yt:videoId', '', NS)
+        if vid:
+            items.append({'id': vid, 'title': entry.findtext('a:title', '', NS).strip(),
+                          'author': entry.findtext('a:author/a:name', '', NS).strip(),
+                          'date': entry.findtext('a:published', '', NS)[:10]})
+    if items != reg.get('upcoming'):
+        reg['upcoming'] = items
+        return True
+    return False
+
+
 def fetch(session=None):
     """Add the new episode videos of the channel to data/youtube.json. Never fails the update."""
     reg = load()
+    if fetch_upcoming(reg, session):
+        save(reg)
+        print(f"YouTube: upcoming playlist refreshed ({len(reg['upcoming'])} videos)")
     cid = reg.get('channel_id')
     if not cid:
         return 0

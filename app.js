@@ -171,6 +171,7 @@
     if (p0 === 'shows') { setTab('shows'); return viewShows(params); }
     if (p0 === 'music') { setTab('music'); return viewMusic(params); }
     if (p0 === 'videos') { setTab('videos'); return viewVideos(params); }
+    if (p0 === 'upcoming') { setTab('upcoming'); return viewUpcoming(params); }
     if (p0 === 'random') { setTab('shows'); return viewRandom(params); }
     setTab('home'); return viewHome();
   }
@@ -874,12 +875,7 @@
   // ---------- videos: latest videos of the channel, or its playlists ----------
   let YT = null;
   function viewVideos(params) {
-    if (!YT) {
-      app.innerHTML = '<div class="loading"><span class="dot"></span> Chargement des vidéos…</div>';
-      fetch('data/youtube.json', { cache: 'no-cache' }).then(r => r.json()).then(d => { YT = d; if (location.hash.startsWith('#/videos')) render(); })
-        .catch(() => { app.innerHTML = '<div class="empty"><b>Vidéos indisponibles</b>Impossible de charger la liste des vidéos.</div>'; });
-      return;
-    }
+    if (!ytReady()) return;
     const view = params.get('view') === 'playlists' ? 'playlists' : 'latest';
     const v = params.get('v') || '', pl = params.get('pl') || '';
     const epOf = {}; Object.entries(YT.videos || {}).forEach(([slug, url]) => { const m = /v=([\w-]{11})/.exec(url); if (m) epOf[m[1]] = DB.showBySlug.get(slug); });
@@ -918,6 +914,57 @@
       </section>
       ${stage}${body}`;
     if (stage) document.querySelector('.stage').scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
+  }
+
+  // ---------- upcoming: tracks spotted for the next shows (public YouTube playlist) ----------
+  function ytReady() {
+    if (YT) return true;
+    app.innerHTML = '<div class="loading"><span class="dot"></span> Chargement des vidéos…</div>';
+    fetch('data/youtube.json', { cache: 'no-cache' }).then(r => r.json()).then(d => { YT = d; render(); })
+      .catch(() => { app.innerHTML = '<div class="empty"><b>Vidéos indisponibles</b>Impossible de charger la liste des vidéos.</div>'; });
+    return false;
+  }
+  // "Artist - Title (Official Video)" -> what the archives know about it
+  function inArchive(v) {
+    const clean = x => x.replace(/^\s*\d+\.\s*/, '').replace(/\s+(mit|with|avec)\s+(lyrics|paroles)\s*$/i, '').replace(/\s*[([][^)\]]*(official|video|clip|lyric|visuali[sz]er|audio|from |hd|4k)[^)\]]*[)\]]/gi, '').trim();
+    let artist = v.author.replace(/\s*-\s*Topic$/i, ''), title = v.title;
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(v.title);
+    if (m) { artist = m[1]; title = m[2]; }
+    artist = clean(artist); title = clean(title);
+    const tryKeys = [[artist, title], [title, artist]];
+    for (const [a, t] of tryKeys) { const g = DB.songs.get(akey(a) + '|' + norm(t)); if (g) return { song: g }; }
+    // looser: same title, and the artist starts with the same word (« & » vs « et », featurings…)
+    for (const [a, t] of tryKeys) {
+      const nt = norm(t), w = (norm(a).split(' ')[0] || '');
+      if (!nt || w.length < 2) continue;
+      for (const g of DB.songs.values()) if (norm(g.title) === nt && norm(g.artist).split(' ')[0] === w) return { song: g };
+    }
+    const first = x => x.split(/\s*[,&]\s*|\s+feat\.?\s+|\s+ft\.?\s+/i)[0];
+    for (const a of [artist, first(artist), v.author.replace(/\s*-\s*Topic$/i, ''), title, first(title)]) {
+      const x = DB.artists.get(akey(a)); if (x) return { artist: x };
+    }
+    return null;
+  }
+  function viewUpcoming(params) {
+    if (!ytReady()) return;
+    const list = (YT.upcoming || []).filter(x => /^[\w-]{11}$/.test(x.id));
+    const v = params.get('v') || '';
+    const pid = YT.upcoming_playlist;
+    const it = list.find(x => x.id === v);
+    const tag = x => { const r = inArchive(x); return r ? (r.song ? `<a class="ptag hot" href="#/song/${encodeURIComponent(r.song.key)}" title="Voir les passages">Déjà passé ${r.song.count}×</a>` : `<a class="ptag" href="#/artist/${encodeURIComponent(r.artist.key)}" title="Voir l'artiste">Artiste passé ${r.artist.count}×</a>`) : '<span class="ptag new">Jamais passé</span>'; };
+    app.innerHTML = `
+      <section class="hero"><h1>À venir</h1>
+        <p>Les morceaux repérés pour les prochaines émissions, tirés de la playlist YouTube <a href="https://www.youtube.com/playlist?list=${esc(pid || '')}" target="_blank" rel="noopener">La fabrock likes…</a> Les étiquettes disent s'ils sont déjà passés à l'antenne.</p>
+        ${pid ? `<div class="grid-tools"><a class="btn" href="${'#/upcoming?v=' + (list[0] ? list[0].id : '')}">▶ Tout écouter</a><a class="btn ghost" href="https://www.youtube.com/playlist?list=${esc(pid)}" target="_blank" rel="noopener">La playlist sur YouTube ↗</a></div>` : ''}
+      </section>
+      ${v ? `<div class="stage"><div class="frame"><iframe src="https://www.youtube-nocookie.com/embed/${esc(v)}?autoplay=1&rel=0${pid ? '&list=' + esc(pid) : ''}" title="${esc(it ? it.title : 'Vidéo YouTube')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+        <div class="stage-b"><h2>${esc(it ? it.title : 'Vidéo')}</h2><div class="facts">${it ? tag(it) : ''}<a href="https://www.youtube.com/watch?v=${esc(v)}" target="_blank" rel="noopener">Voir sur YouTube ↗</a><a href="#/upcoming">✕ Fermer</a></div></div></div>` : ''}
+      ${list.length ? `<div class="vcards">${list.map(x => `<div class="vcard ${x.id === v ? 'on' : ''}"><a class="vlink" href="#/upcoming?v=${esc(x.id)}">
+          <div class="thumb"><img src="https://i.ytimg.com/vi/${esc(x.id)}/mqdefault.jpg" alt="" loading="lazy" width="320" height="180" onerror="this.remove()"><i class="vplay" aria-hidden="true">▶</i></div>
+          <div class="vcard-b"><div class="vcard-t">${esc(x.title)}</div><div class="small">${esc(x.author.replace(/\s*-\s*Topic$/i, ''))}</div></div></a>
+          <div class="vcard-tag">${tag(x)}</div></div>`).join('')}</div>`
+        : '<div class="empty"><b>La playlist est vide</b>Les morceaux ajoutés à la playlist apparaîtront ici à la prochaine mise à jour.</div>'}`;
+    if (v) document.querySelector('.stage').scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
   }
 
   // ---------- episode navigation ----------
