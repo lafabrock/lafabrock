@@ -725,6 +725,8 @@
 
   // ---------- shows: season grid by default, list with category filters ----------
   const NOT_SEASON = c => c !== 'Season episode' && c !== 'Music Only (duplicate)';
+  // shows recorded live: "Live" in the title, as for the LIVE tag in the season grid
+  const IS_LIVE = s => /\blive\b/i.test(s.name || '');
   function showsState(params) {
     const st = { view: params.get('view') || '', cat: params.get('cat') || '', q: params.get('q') || '', year: params.get('year') || '', p: params.get('p') || '', mode: params.get('mode') || '' };
     st.list = st.view === 'list' || !!st.q || !!st.year || !!st.p || (!!st.cat && st.cat !== 'season');
@@ -739,6 +741,7 @@
   function showsHeader(st) {
     const count = c => DB.shows.filter(s => s.category === c).length;
     const nHors = DB.shows.filter(s => NOT_SEASON(s.category)).length;
+    const nLive = DB.shows.filter(IS_LIVE).length;
     const others = DB.cats.filter(NOT_SEASON).map(c => [c, count(c)]).sort((a, b) => b[1] - a[1]);
     const chip = (val, label, n) => `<a class="chip ${st.cat === val ? 'on' : ''}" href="${showsHref(st, { cat: val, view: val && val !== 'season' ? 'list' : st.view })}">${esc(label)}<span>${n}</span></a>`;
     return `
@@ -757,7 +760,7 @@
           </div>
         </div>
         <div class="chips catchips" role="group" aria-label="Catégories">
-          ${chip('', 'Tout', DB.shows.length)}${chip('season', 'Saisons', count('Season episode'))}${chip('hors', 'Hors saison', nHors)}
+          ${chip('', 'Tout', DB.shows.length)}${chip('season', 'Saisons', count('Season episode'))}${chip('hors', 'Hors saison', nHors)}${nLive ? chip('live', 'Live', nLive) : ''}
           <span class="catsep" aria-hidden="true"></span>
           ${others.map(([c, n]) => chip(c, cat(c), n)).join('')}
         </div>
@@ -796,7 +799,7 @@
     bindShowsHeader(st);
     const q = fold(st.q.trim());
     const platformOk = s => !st.p || (st.p === 'hearthis-any' ? s.links.some(l => l.site === 'hearthis') : s.platform === st.p);
-    const catOk = s => !st.cat || (st.cat === 'season' ? s.category === 'Season episode' : st.cat === 'hors' ? NOT_SEASON(s.category) : s.category === st.cat);
+    const catOk = s => !st.cat || (st.cat === 'season' ? s.category === 'Season episode' : st.cat === 'hors' ? NOT_SEASON(s.category) : st.cat === 'live' ? IS_LIVE(s) : s.category === st.cat);
     const words = q.split(/\s+/).filter(Boolean);
     const list = DB.shows.filter(s => (!words.length || words.every(w => fold(s.name).includes(w))) && catOk(s) && (!st.year || String(s.year) === st.year) && platformOk(s))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
