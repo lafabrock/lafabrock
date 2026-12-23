@@ -7,7 +7,8 @@
   "s14e07": "https://www.youtube.com/watch?v=giLSvLXWas4",
   "s14e08": "https://www.youtube.com/watch?v=7PPj3U7IGAA",
   "the-black-lips-interview-by-la-fabrock-may-2016-le-cargo": "https://www.youtube.com/watch?v=eXs5cXNpY98",
-  "s14e01": "https://www.youtube.com/watch?v=J1Wkfjwzvvo"
+  "s14e01": "https://www.youtube.com/watch?v=J1Wkfjwzvvo",
+  "s14e09": "https://www.youtube.com/watch?v=DhDPGFqfC-A"
  },
  "playlists": {
   "s03e12": "https://www.youtube.com/playlist?list=PLBDE0FM5mr8dq3MKBDxeiCwhL4HgF0jwM",
@@ -197,6 +198,11 @@
   }
  ],
  "latest": [
+  {
+   "id": "DhDPGFqfC-A",
+   "title": "Skepta, Puscifer, Sleep Token, The Cure, Prince… | Mix rap, rock, électro | La fabrock s14e09",
+   "date": "2026-12-23"
+  },
   {
    "id": "J1Wkfjwzvvo",
    "title": "Pink Floyd, Nas, Eurythmics, Queens of the Stone Age… | Mix éclectique | La fabrock s14e01",
