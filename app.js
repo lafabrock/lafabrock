@@ -172,6 +172,7 @@
     const an = document.getElementById('announce'); if (an) an.textContent = t;
   }
   function route(p0, p1, params) {
+    Video.close();
     if (p0 === 'show' && p1) { setTab('shows'); return viewShow(p1, params); }
     if (p0 === 'song' && p1) { setTab('music'); return viewSong(p1); }
     if (p0 === 'artist' && p1) { setTab('music'); return viewArtist(p1); }
@@ -338,7 +339,7 @@
       if (!srcs.length) return;
       const same = show && show.id === s.id, want = pick || (same && src) || srcs[0];
       if (same && want === src && (audio || widget)) return seek(sec);
-      stop();
+      Video.close(); stop();
       show = s; src = want; pos = sec; lastCue = null; const me = run;
       bar.hidden = false; document.body.classList.add('has-player');
       chrome(); paint(); msg('');
@@ -447,6 +448,73 @@
     addEventListener('pagehide', () => { if (show && pos) Resume.save(show, pos); });
     return { open, seek, close, step, toggle, markShow: () => { paint(); mainBtns(); }, isOn: s => !!show && show.id === s.id, get playing() { return playing; } };
   })();
+  // ---------- video of a show, opened in its page ----------
+  // The video is a mix of its own (other length, other timings than Mixcloud): it comes with the timings of its description.
+  const ytId = s => { const l = s.links.find(l => l.site === 'YouTube'); return l ? (/(?:v=|youtu\.be\/)([\w-]{11})/.exec(l.url) || [])[1] || '' : ''; };
+  let ytData = null;
+  const ytLoad = () => ytData || (ytData = fetch('data/youtube.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => { ytData = null; return {}; }));
+  const Video = (() => {
+    let el = null, player = null, timer = null, run = 0, api = null, list = [];
+    const loadApi = () => api || (api = new Promise((ok, ko) => {
+      if (window.YT && window.YT.Player) return ok();
+      window.onYouTubeIframeAPIReady = ok;
+      const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; sc.onerror = () => { api = null; ko(); }; document.head.appendChild(sc);
+    }));
+    const src = (id, sec) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${sec ? '&start=' + sec : ''}`;
+    function paint(p) {
+      let i = -1; list.forEach((c, k) => { if (c[0] <= p + .5) i = k; });
+      el.querySelectorAll('[data-v]').forEach((li, k) => {
+        const on = k === i; li.classList.toggle('now', on);
+        if (!on) return li.removeAttribute('aria-current');
+        const end = list[k + 1] ? list[k + 1][0] : (player && player.getDuration && player.getDuration()) || p;
+        li.setAttribute('aria-current', 'true'); li.style.setProperty('--p', (Math.min(1, Math.max(0, (p - list[k][0]) / Math.max(1, end - list[k][0]))) * 100).toFixed(1) + '%');
+      });
+    }
+    async function open(s) {
+      const id = ytId(s), host = document.getElementById('video-slot');
+      if (!id || !host) return;
+      Player.close(); close(); const me = ++run;
+      const chapters = ((await ytLoad()).chapters || {})[s.slug] || [];
+      if (me !== run || !host.isConnected) return;
+      el = host; list = chapters;
+      let n = 0;
+      el.innerHTML = `<div class="stage vid ${list.length ? '' : 'solo'}">
+        <div class="vid-l"><div class="frame"><iframe src="${src(id)}" title="Vidéo de l'émission ${esc(shortName(s))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+          <div class="vid-bar"><button class="btn ghost" data-vclose>Fermer la vidéo</button><a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Voir sur YouTube ↗</a></div></div>
+        ${list.length ? `<ol class="tl vid-tl" aria-label="Morceaux de la vidéo">${list.map(([sec, label]) => {
+          const k = label.indexOf(' - '), who = k > 0 ? label.slice(0, k).trim() : '', what = k > 0 ? label.slice(k + 3).trim() : label, jingle = !who || /^(unknown|autopromo)/i.test(who);
+          return `<li class="${jingle ? 'seg' : ''}" data-v="${sec}"><button class="tl-go" aria-label="Aller à ${esc(what)}, ${fmtTs(sec)}"><span class="tl-n">${jingle ? '' : ++n}</span><span class="tl-b"><span class="tt">${esc(what.replace(/_/g, ' '))}</span>${jingle ? '' : `<span class="ta">${esc(who)}</span>`}</span><span class="tl-t">${fmtTs(sec)}</span></button></li>`;
+        }).join('')}</ol>` : ''}</div>`;
+      app.classList.toggle('has-vlist', list.length > 0); app.classList.add('has-video');
+      const th = document.querySelector('.top').offsetHeight; el.style.setProperty('--top-h', th + 'px'); el.style.scrollMarginTop = th + 'px';
+      el.scrollIntoView({ block: 'start' });
+      if (!list.length) return;
+      try {
+        await loadApi();
+        if (me !== run) return;
+        const pl = new window.YT.Player(el.querySelector('iframe'), { events: { onReady: () => {
+          if (me !== run) return;
+          player = pl; timer = setInterval(() => { if (el && el.isConnected) paint(pl.getCurrentTime() || 0); else close(); }, 1000);
+        } } });
+      } catch (e) { /* no API: a song reloads the video at the right moment */ }
+    }
+    function seek(sec) {
+      if (player) { player.seekTo(sec, true); player.playVideo(); } else el.querySelector('iframe').src = src(ytId(DB.showBySlug.get(el.dataset.slug)), sec);
+      paint(sec);
+    }
+    function close() {
+      run++; clearInterval(timer); timer = null; player = null; list = [];
+      if (el) el.innerHTML = '';
+      el = null; app.classList.remove('has-video', 'has-vlist');
+    }
+    document.addEventListener('click', e => {
+      const o = e.target.closest('[data-video]'), v = e.target.closest('[data-v]');
+      if (o) return void open(DB.showBySlug.get(o.dataset.video));
+      if (v && el) return seek(+v.dataset.v);
+      if (e.target.closest('[data-vclose]')) { close(); const b = document.querySelector('[data-video]'); if (b) b.focus(); }
+    });
+    return { open, close };
+  })();
   // any element with data-play (seconds) and data-show (slug) starts the show there; clicking the song being played pauses it
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-play]');
@@ -462,7 +530,7 @@
     return p ? `<button class="btn" data-main data-show="${s.slug}" data-play="${p}">▶ Reprendre à ${fmtTs(p)}</button><button class="btn ghost" data-show="${s.slug}" data-play="0">Depuis le début</button>`
       : `<button class="btn" data-main data-show="${s.slug}" data-play="0">▶ Écouter l'émission</button>`;
   }
-  const outLinks = s => [...s.links.map(l => [l.url, l.site === 'Playlist YouTube' ? 'Morceaux sur YouTube' : l.site]), ...(s.spotify ? [[s.spotify, 'Spotify']] : [])];
+  const outLinks = s => [...s.links.filter(l => l.site !== 'YouTube' || !ytId(s)).map(l => [l.url, l.site === 'Playlist YouTube' ? 'Morceaux sur YouTube' : l.site]), ...(s.spotify ? [[s.spotify, 'Spotify']] : [])];
   const elsewhere = s => { const l = outLinks(s); return l.length ? `<div class="elsewhere">${playable(s) ? 'Aussi sur' : 'À écouter sur'} ${l.map(([u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join(' ')}</div>` : ''; };
   // tracklist: the whole row plays the song
   function trackTable(s) {
@@ -541,12 +609,13 @@
             ${s.duration ? `<span>${s.duration} min</span>` : ''}
             <span>${plural(s.nTracks, 'morceau', 'morceaux')}</span>
           </div>
-          ${playable(s) ? `<div class="btns listen-here">${listenBtns(s)}</div>` : ''}
+          ${playable(s) || ytId(s) ? `<div class="btns">${playable(s) ? `<span class="listen-here">${listenBtns(s)}</span>` : ''}${ytId(s) ? `<button class="btn ghost vid-btn" data-video="${s.slug}">Voir la vidéo</button>` : ''}</div>` : ''}
           ${elsewhere(s)}
         </div>
       </div>
+      <div id="video-slot" data-slug="${s.slug}"></div>
       ${versionBlock(s)}
-      <div class="sec-head"><h2>Tracklist</h2><span class="count">${!s.items.length ? '' : !playable(s) ? '' : cues(s).length ? 'Cliquez sur un morceau pour l\'écouter' : 'Pas de minutage : impossible d\'aller directement à un morceau'}</span></div>
+      <div class="sec-head show-tl"><h2>Tracklist</h2><span class="count">${!s.items.length ? '' : !playable(s) ? '' : cues(s).length ? 'Cliquez sur un morceau pour l\'écouter' : 'Pas de minutage : impossible d\'aller directement à un morceau'}</span></div>
       ${s.items.length ? trackTable(s) : `<div class="empty"><b>Pas de tracklist</b>${s.version_of ? 'Cette version n\'a pas de tracklist propre. Voir l\'émission originale plus haut.' : 'La liste des morceaux de cette émission n\'est pas disponible.'}</div>`}
       ${s.description ? `<details class="about"><summary>À propos de cette émission</summary><div class="desc">${linkify(s.description)}</div></details>` : ''}
       ${s.tags.length ? `<div class="tags">${s.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -572,6 +641,7 @@
       const lh = app.querySelector('.listen-here');
       if (lh) lh.innerHTML = `<button class="btn" data-show="${s.slug}" data-play="${t0}">▶ Écouter à partir de ${fmtTs(t0)}</button><button class="btn ghost" data-show="${s.slug}" data-play="0">Depuis le début</button>`;
     } else scrollTo(0, 0);
+    if (params && params.get('video') === '1') Video.open(s);
   }
 
   const linkify = t => esc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\/(www\.)?/, '').replace(/[?].*$/, '').slice(0, 42)}</a>`);
@@ -737,7 +807,7 @@
           <div class="eyebrow">Dernière émission · ${fmtDate(latest.day)}</div>
           <h1>${esc(shortName(latest))}</h1>
           <div class="facts">${latest.season ? `<a href="#/season/${latest.season}">Saison ${latest.season}, épisode ${latest.episode}</a>` : `<span>${esc(cat(latest.category))}</span>`}${latest.duration ? `<span>${latest.duration} min</span>` : ''}<span>${plural(latest.nTracks, 'morceau', 'morceaux')}</span></div>
-          ${playable(latest) ? `<div class="btns listen-here">${listenBtns(latest)}<a class="btn ghost" href="#/show/${latest.slug}">Toute la tracklist</a></div>` : `<div class="btns"><a class="btn" href="#/show/${latest.slug}">Voir la tracklist</a></div>`}
+          ${playable(latest) ? `<div class="btns listen-here">${listenBtns(latest)}<a class="btn ghost" href="#/show/${latest.slug}">Toute la tracklist</a>${ytId(latest) ? `<a class="btn ghost" href="#/show/${latest.slug}?video=1">Voir la vidéo</a>` : ''}</div>` : `<div class="btns"><a class="btn" href="#/show/${latest.slug}">Voir la tracklist</a></div>`}
           ${elsewhere(latest)}
           ${desc ? `<div class="feature-desc">${esc(desc)}</div>` : ''}
         </div>

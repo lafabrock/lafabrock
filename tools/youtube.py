@@ -12,6 +12,8 @@ It also keeps "latest": the newest videos of the channel (id, title, date), newe
 first, for the "Vidéos" tab of the site.
 "upcoming": the videos of the public playlist named in "upcoming_playlist" (tracks
 spotted for the next shows, "À venir" tab), as the playlist feed lists them (first 15).
+"chapters": the timings found in the descriptions of these videos, by show; the site uses
+them to jump from song to song inside the video.
 apply() adds a "YouTube" listening link to the matching shows.
 """
 import json, os, re, xml.etree.ElementTree as ET
@@ -19,7 +21,7 @@ import json, os, re, xml.etree.ElementTree as ET
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
 PATH = os.path.join(DATA, 'youtube.json')
 FEED = 'https://www.youtube.com/feeds/videos.xml?channel_id='
-NS = {'a': 'http://www.w3.org/2005/Atom', 'yt': 'http://www.youtube.com/xml/schemas/2015'}
+NS = {'a': 'http://www.w3.org/2005/Atom', 'yt': 'http://www.youtube.com/xml/schemas/2015', 'media': 'http://search.yahoo.com/mrss/'}
 
 
 def load():
@@ -44,6 +46,22 @@ def code_of(title):
     if m and int(m.group(2)) >= 1:
         return f's{int(m.group(1)):02d}e{int(m.group(2)):02d}'
     return None
+
+
+def chapters_of(text):
+    """Timings written in a video description -> [[seconds, "Artist - Title"], ...].
+    Reads one song per line ("00:02:56  2 Artist - Title") as well as everything on one line."""
+    marks = list(re.finditer(r'(?<![\d:])(\d{1,2}:)?(\d{1,2}):(\d{2})(?![\d:])', text or ''))
+    out = []
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        label = text[m.end():end].split('\n')[0].strip(' \t-–|')
+        if m.group(1):  # exported list: the song number comes first
+            label = re.sub(r'^\d{1,3}\s+(?=\S)', '', label)
+        sec = int((m.group(1) or '0:')[:-1]) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        if label and (not out or sec > out[-1][0]):
+            out.append([sec, label])
+    return out if len(out) > 2 else []
 
 
 def read_feed(url, session=None):
@@ -109,11 +127,22 @@ def fetch(session=None):
         if latest[:48] != old_latest:
             reg['latest'] = latest[:48]
             added += 1
+    # timings of the videos, to jump from song to song (a video has its own, different from the Mixcloud ones)
+    chapters, by_id = reg.setdefault('chapters', {}), {}
+    for entry in root.findall('a:entry', NS):
+        by_id[entry.findtext('yt:videoId', '', NS)] = chapters_of(entry.findtext('media:group/media:description', '', NS))
     for entry in root.findall('a:entry', NS):
         vid = entry.findtext('yt:videoId', '', NS)
         code = code_of(entry.findtext('a:title', '', NS))
         if vid and code and code not in videos:
             videos[code] = 'https://www.youtube.com/watch?v=' + vid
+            added += 1
+    for slug, url in videos.items():
+        found = by_id.get(url.split('v=')[-1][:11])
+        # a description copied from another show: its timings are those of the other video
+        copied = any(k != slug and c == found for k, c in chapters.items())
+        if found and not copied and found != chapters.get(slug):
+            chapters[slug] = found
             added += 1
     if added:
         save(reg)
