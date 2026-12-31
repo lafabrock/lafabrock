@@ -195,135 +195,287 @@
   const tsSec = ts => { if (ts == null || ts === '') return null; const p = String(ts).trim().split(':').map(Number); if (p.some(isNaN) || p.length < 2) return null; return p.reduce((n, x) => n * 60 + x, 0); };
   const fmtTs = sec => { const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
 
-  const sources = s => [...s.links.filter(l => l.site === 'Mixcloud' || (l.site === 'hearthis' && l.stream))];
+  // hearthis first (free seeking) when it is the same mix to the minute, so that the timings match; otherwise Mixcloud first
+  const sameMix = (s, l) => !s.duration || !l.duration || Math.abs(l.duration / 60 - s.duration) <= 1;
+  const sources = s => {
+    const ht = s.links.filter(l => l.site === 'hearthis' && l.stream), mc = s.links.filter(l => l.site === 'Mixcloud');
+    return ht.length && (!mc.length || sameMix(s, ht[0])) ? [...ht, ...mc] : [...mc, ...ht];
+  };
   const playable = s => sources(s).length > 0;
   const hasTs = s => s.items.some(t => tsSec(t.ts) != null);
   const jumpable = (s, t) => playable(s) && tsSec(t.ts) != null && !(t.pos === 1 && tsSec(t.ts) === 0 && !s.items.some(x => tsSec(x.ts) > 0));
 
+  // songs (and jingles) of a show with a start and an end, in playing order
+  const cues = s => {
+    if (s._cues) return s._cues;
+    const l = s.items.map(t => ({ t, sec: tsSec(t.ts) })).filter(x => x.sec != null).sort((a, b) => a.sec - b.sec);
+    l.forEach((x, i) => { x.end = l[i + 1] ? l[i + 1].sec : (s.duration || 0) * 60; });
+    return (s._cues = l.some(x => x.sec > 0) ? l : []);
+  };
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  // where the listener stopped in each show (kept on this device only, 40 shows at most)
+  const Resume = {
+    all: () => store.get('fabrock-pos', {}),
+    get(s) { const x = this.all()[s.slug]; return x && x.p >= 60 && (!s.duration || x.p < s.duration * 60 - 90) ? x.p : 0; },
+    save(s, p) {
+      const a = this.all(); a[s.slug] = { p: Math.floor(p), t: Date.now() };
+      Object.keys(a).sort((x, y) => a[y].t - a[x].t).slice(40).forEach(k => delete a[k]);
+      store.set('fabrock-pos', a);
+    },
+    last() { const a = this.all(); const k = Object.keys(a).sort((x, y) => a[y].t - a[x].t).find(k => { const s = DB.showBySlug.get(k); return s && this.get(s); }); return k ? DB.showBySlug.get(k) : null; }
+  };
+  // Mixcloud lets free listeners seek 6 times forward and 6 times back per show and per rolling hour: count the ones made here
+  const Quota = {
+    MAX: 6, HOUR: 3600e3,
+    list(s) { return (store.get('fabrock-mc', {})[s.slug] || []).filter(x => Date.now() - x.t < this.HOUR); },
+    left(s, dir) { return Math.max(0, this.MAX - this.list(s).filter(x => x.d === dir).length); },
+    add(s, dir) {
+      const a = store.get('fabrock-mc', {});
+      Object.keys(a).forEach(k => { a[k] = a[k].filter(x => Date.now() - x.t < this.HOUR); if (!a[k].length) delete a[k]; });
+      (a[s.slug] = a[s.slug] || []).push({ t: Date.now(), d: dir }); store.set('fabrock-mc', a);
+    },
+    next(s, dir) { const l = this.list(s).filter(x => x.d === dir); return l.length ? Math.max(1, Math.ceil((l[0].t + this.HOUR - Date.now()) / 60e3)) : 0; }
+  };
+
   const Player = (() => {
     const bar = document.getElementById('player');
-    let show = null, src = null, widget = null, audio = null, apiPromise = null, timer = null;
+    let show = null, src = null, widget = null, audio = null, apiPromise = null;
+    let pos = 0, saved = 0, playing = false, target = null, seekTimer = null, run = 0;
+    const wait = ms => new Promise(ok => setTimeout(ok, ms));
+    const within = (p, ms) => Promise.race([p, wait(ms)]);
     const loadApi = () => apiPromise || (apiPromise = new Promise((ok, ko) => {
-      const sc = document.createElement('script'); sc.src = 'https://widget.mixcloud.com/media/js/widgetApi.js'; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc);
+      const sc = document.createElement('script'); sc.src = 'https://widget.mixcloud.com/media/js/widgetApi.js'; sc.onload = ok; sc.onerror = () => { apiPromise = null; ko(); }; document.head.appendChild(sc);
     }));
     const feedOf = url => new URL(url).pathname;
+    const icon = { prev: 'M6 5h2v14H6zM20 5v14L9 12z', next: 'M16 5h2v14h-2zM4 5v14l11-7z', play: 'M7 4v16l13-8z', pause: 'M6 4h4v16H6zM14 4h4v16h-4z' };
+    const svg = n => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="${icon[n]}"/></svg>`;
+
     function chrome() {
-      const srcs = sources(show);
+      const srcs = sources(show), nav = cues(show).length > 0;
       bar.innerHTML = `
         <div class="wrap pl-inner">
-          <div class="pl-meta">
-            <div class="eyebrow">En lecture<span id="pl-now"></span></div>
-            <a class="pl-name" href="#/show/${show.slug}">${esc(show.name)}</a>
+          <div class="pl-ctl">
+            ${nav ? `<button data-pl="prev" aria-label="Morceau précédent" title="Morceau précédent">${svg('prev')}</button>` : ''}
+            <button data-pl="toggle" class="pl-main" aria-label="Lecture">${svg('play')}</button>
+            ${nav ? `<button data-pl="next" aria-label="Morceau suivant" title="Morceau suivant">${svg('next')}</button>` : ''}
           </div>
-          <div class="pl-src" role="group" aria-label="Source">${srcs.map(l => `<button data-src="${esc(l.site)}" class="${l.site === (src && src.site) ? 'on' : ''}" ${l.label ? `title="${esc(l.label)}"` : ''}>${esc(l.site)}</button>`).join('')}</div>
+          <div class="pl-meta">
+            <div class="pl-song" id="pl-now"></div>
+            <a class="pl-name" href="#/show/${show.slug}">${esc([epCode(show), shortName(show)].filter(Boolean).join(' '))}</a>
+          </div>
           <div class="pl-slot" id="pl-slot"></div>
+          <div class="pl-src" role="group" aria-label="Source">${srcs.map(l => `<button data-src="${esc(l.site)}" aria-pressed="${l === src}" class="${l === src ? 'on' : ''}">${esc(l.site)}</button>`).join('')}</div>
           <button class="pl-close" aria-label="Fermer le lecteur" title="Fermer">×</button>
         </div>
-        <div class="wrap pl-msg" id="pl-msg"></div>`;
+        <div class="wrap pl-msg" id="pl-msg" role="status"></div>`;
       bar.querySelector('.pl-close').onclick = close;
-      bar.querySelectorAll('[data-src]').forEach(b => b.onclick = async () => {
-        const pos = await position();
-        open(show, pos, srcs.find(l => l.site === b.dataset.src));
-      });
+      bar.querySelector('[data-pl="toggle"]').onclick = toggle;
+      if (nav) { bar.querySelector('[data-pl="prev"]').onclick = () => step(-1); bar.querySelector('[data-pl="next"]').onclick = () => step(1); }
+      bar.querySelectorAll('[data-src]').forEach(b => b.onclick = () => open(show, pos, srcs.find(l => l.site === b.dataset.src)));
     }
-    function msg(t) { const m = document.getElementById('pl-msg'); if (m) m.textContent = t || ''; }
-    async function position() {
-      try { if (audio) return audio.currentTime; if (widget) return await widget.getPosition(); } catch (e) {}
-      return 0;
+    let info = '';
+    function msg(t) { info = t || ''; const m = document.getElementById('pl-msg'); if (m) m.textContent = info || quotaText(); }
+    function quotaText() {
+      if (!show || !src || src.site !== 'Mixcloud' || !cues(show).length) return '';
+      const f = Quota.left(show, 1), b = Quota.left(show, -1);
+      if (f === Quota.MAX && b === Quota.MAX) return '';
+      const part = (n, d, w) => n ? `${n} ${w}` : `aucun ${w} avant ${plural(Quota.next(show, d), 'minute')}`;
+      return `Mixcloud limite les sauts de l'écoute gratuite. Il reste environ ${part(f, 1, 'en avant')} et ${part(b, -1, 'en arrière')} pour cette émission.`;
+    }
+    function state(on) {
+      playing = on;
+      const b = bar.querySelector('[data-pl="toggle"]');
+      if (b) { b.innerHTML = svg(on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? 'Pause' : 'Lecture'); }
+      document.body.classList.toggle('is-playing', on);
+      mainBtns();
+      if (!on && show && pos) Resume.save(show, pos);
+      if ('mediaSession' in navigator && audio) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
     }
     function stop() {
-      clearInterval(timer); timer = null;
-      if (audio) { audio.pause(); audio.src = ''; audio = null; }
-      widget = null;
+      if (show && pos) Resume.save(show, pos);
+      run++; clearTimeout(seekTimer); target = null; jumping = false;
+      if (audio) { const a = audio; audio = null; a.pause(); a.removeAttribute('src'); a.load(); }
+      widget = null; state(false);
     }
-    function close() { stop(); show = src = null; bar.hidden = true; bar.innerHTML = ''; document.body.classList.remove('has-player'); markShow(); }
-    function track(pos) {
-      // highlight the song currently playing on the show page
-      if (!show) return;
-      const rows = [...document.querySelectorAll('#app tr[data-sec]')].filter(r => r.dataset.sec !== '');
-      if (!rows.length || location.hash.split('?')[0] !== '#/show/' + show.slug) return;
-      let cur = null;
-      for (const r of rows) if (+r.dataset.sec <= pos + 1) cur = r;
-      rows.forEach(r => r.classList.toggle('now', r === cur));
+    function close() { stop(); show = src = null; pos = 0; bar.hidden = true; bar.innerHTML = ''; document.body.classList.remove('has-player'); paint(); }
+
+    // ---- current song: player bar and tracklist rows
+    const at = p => { let i = -1; const l = show ? cues(show) : []; for (let k = 0; k < l.length; k++) if (l[k].sec <= p + .5) i = k; return i; };
+    let lastCue = null;
+    // the main button of the show being played follows the player: Pause / Reprendre
+    function mainBtns() {
+      if (show) document.querySelectorAll('#app [data-main]').forEach(b => { if (b.dataset.show === show.slug) b.textContent = playing ? 'Pause' : '▶ Reprendre'; });
+    }
+    function paint() {
+      const l = show ? cues(show) : [], i = at(pos), q = l[i];
+      const done = q && q.end > q.sec ? Math.min(1, Math.max(0, (pos - q.sec) / (q.end - q.sec))) : 0;
+      document.querySelectorAll('#app [data-show][data-sec]').forEach(r => {
+        const on = !!q && r.dataset.show === show.slug && +r.dataset.pos === q.t.pos;
+        r.classList.toggle('now', on);
+        if (on) { r.style.setProperty('--p', (done * 100).toFixed(1) + '%'); r.setAttribute('aria-current', 'true'); } else r.removeAttribute('aria-current');
+      });
       const now = document.getElementById('pl-now');
-      if (now) now.textContent = cur ? ' · ' + cur.querySelector('.tt, td[colspan]')?.textContent : '';
+      if (now && show) {
+        const txt = q ? (q.t.artist ? `<b>${esc(q.t.title)}</b> ${esc(q.t.artist)}` : `<b>${esc(q.t.title)}</b>`) : '<b>En lecture</b>';
+        if (now._h !== txt) { now._h = txt; now.innerHTML = txt; }
+      }
+      if (audio && 'mediaSession' in navigator && window.MediaMetadata && lastCue !== (q || show)) {
+        lastCue = q || show;
+        navigator.mediaSession.metadata = new MediaMetadata({ title: q ? q.t.title : shortName(show), artist: q ? q.t.artist : 'La fabrock', album: show.name, artwork: show.cover ? [{ src: show.cover }] : [] });
+      }
     }
+    function track(p) {
+      if (!show || target != null) return; // a jump is on its way: keep showing where we are going
+      pos = p; paint();
+      if (Date.now() - saved > 5000 && p > 0) { saved = Date.now(); Resume.save(show, p); }
+    }
+
     async function open(s, sec = 0, pick) {
       const srcs = sources(s);
       if (!srcs.length) return;
-      const same = show && show.id === s.id;
-      const want = pick || (same && src) || srcs[0];
+      const same = show && show.id === s.id, want = pick || (same && src) || srcs[0];
       if (same && want === src && (audio || widget)) return seek(sec);
       stop();
-      show = s; src = want;
+      show = s; src = want; pos = sec; lastCue = null; const me = run;
       bar.hidden = false; document.body.classList.add('has-player');
-      chrome();
+      chrome(); paint(); msg('');
       const slot = document.getElementById('pl-slot');
       if (src.site === 'hearthis') {
-        audio = new Audio(); audio.controls = true; audio.preload = 'auto';
-        audio.src = src.stream;
-        slot.appendChild(audio);
-        const go = () => { if (sec) audio.currentTime = sec; };
-        audio.addEventListener('loadedmetadata', go, { once: true });
-        audio.addEventListener('timeupdate', () => track(audio.currentTime));
-        audio.play().catch(() => msg('Appuyez sur lecture pour démarrer.'));
-        if (src.site === 'hearthis' && show.links[0].site !== 'hearthis' && sec) msg('Les minutages viennent de la tracklist Mixcloud : sur hearthis, ils peuvent être décalés de quelques secondes.');
-      } else {
-        const ifr = document.createElement('iframe');
-        ifr.title = 'Lecteur Mixcloud'; ifr.allow = 'autoplay; encrypted-media'; ifr.height = 60; ifr.width = '100%'; ifr.frameBorder = 0;
-        ifr.src = `https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&autoplay=1&feed=${encodeURIComponent(feedOf(src.url))}`;
-        slot.appendChild(ifr);
-        msg('Chargement de Mixcloud…');
-        try {
-          await loadApi();
-          const w = window.Mixcloud.PlayerWidget(ifr);
-          await w.ready;
-          if (show !== s) return;
-          widget = w;
-          w.events.progress.on(p => track(p));
-          msg('');
-          const timeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
-          timeout(w.play(), 3000);
-          if (sec) {
-            msg('Saut à ' + fmtTs(sec) + '…');
-            for (let i = 0; i < 20; i++) { // wait until playback has actually started
-              const paused = await timeout(w.getIsPaused(), 1500);
-              if (paused === false) break;
-              await new Promise(r => setTimeout(r, 500));
-            }
-            await seek(sec);
-          }
-        } catch (e) { msg('Le lecteur Mixcloud n\'a pas pu se charger. Utilisez plutôt le bouton Écouter sur Mixcloud.'); }
-      }
-    }
-    async function seek(sec) {
-      if (audio) {
-        if (audio.readyState >= 1) audio.currentTime = sec; else audio.addEventListener('loadedmetadata', () => { audio.currentTime = sec; }, { once: true });
-        audio.play().catch(() => msg('Appuyez sur lecture pour démarrer.'));
+        const a = audio = new Audio(); a.controls = true; a.preload = 'auto'; a.src = src.stream;
+        slot.appendChild(a);
+        if (sec) { target = sec; a.addEventListener('loadedmetadata', () => { a.currentTime = sec; }, { once: true }); a.addEventListener('seeked', () => { target = null; }, { once: true }); }
+        a.addEventListener('timeupdate', () => { if (a === audio) track(a.currentTime); });
+        a.addEventListener('play', () => { if (a === audio) state(true); });
+        a.addEventListener('pause', () => { if (a === audio) state(false); });
+        a.addEventListener('error', () => {
+          if (a !== audio) return;
+          const mc = sources(show).find(l => l.site === 'Mixcloud');
+          if (mc) open(show, sec || pos, mc); else msg('hearthis ne répond pas. Réessayez dans un moment.');
+        });
+        a.play().catch(() => { if (a === audio) msg('Appuyez sur lecture pour démarrer.'); });
+        if (!sameMix(show, src) && show.links.some(l => l.site === 'Mixcloud')) msg('Cette version hearthis n\'a pas la même durée : les morceaux peuvent être décalés.');
+        if ('mediaSession' in navigator) for (const [k, f] of [['previoustrack', () => step(-1)], ['nexttrack', () => step(1)]]) try { navigator.mediaSession.setActionHandler(k, cues(show).length ? f : null); } catch (e) {}
         return;
       }
-      if (!widget) return;
+      const ifr = document.createElement('iframe');
+      ifr.title = 'Lecteur Mixcloud'; ifr.allow = 'autoplay; encrypted-media'; ifr.height = 60; ifr.width = '100%'; ifr.frameBorder = 0;
+      ifr.src = `https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&autoplay=1&feed=${encodeURIComponent(feedOf(src.url))}`;
+      slot.appendChild(ifr);
+      if (sec) target = sec;
+      msg('Chargement de Mixcloud…');
       try {
-        await Promise.race([widget.play(), new Promise(r => setTimeout(r, 3000))]);
-        // Mixcloud may ignore a seek while the show is still starting: check the position and retry
-        let ok = false;
-        for (let i = 0; i < 12 && !ok; i++) {
-          const allowed = await widget.seek(sec);
-          await new Promise(r => setTimeout(r, 900));
-          const pos = await widget.getPosition();
-          ok = allowed && Math.abs(pos - sec) < 8;
-          if (!ok && !allowed && i > 6) break;
-        }
-        if (!ok) {
-          const ht = sources(show).find(l => l.site === 'hearthis');
-          msg(ht ? 'Mixcloud n\'autorise pas ce saut, passage sur hearthis…' : 'Mixcloud n\'autorise pas le saut à ce moment. Utilisez la barre de progression du lecteur.');
-          if (ht) setTimeout(() => open(show, sec, ht), 900);
-        } else msg('');
-      } catch (e) { msg('Impossible d\'aller à ce moment.'); }
+        await loadApi();
+        const w = window.Mixcloud.PlayerWidget(ifr);
+        await w.ready;
+        if (me !== run) return;
+        widget = w;
+        w.events.progress.on(p => { if (me === run) track(p); });
+        w.events.play.on(() => { if (me !== run) return; state(true); if (target != null && !jumping) jump(me); });
+        w.events.pause.on(() => { if (me === run) state(false); });
+        w.play();
+        if (target != null) await jump(me); else msg('');
+      } catch (e) { if (me === run) { target = null; msg('Le lecteur Mixcloud n\'a pas pu se charger. Utilisez plutôt le lien « Mixcloud » de la page.'); } }
     }
-    function markShow() { if (show) track(audio ? audio.currentTime : 0); }
-    return { open, seek, close, markShow };
+
+    function seek(sec) {
+      if (audio) {
+        const a = audio, go = () => { a.currentTime = sec; };
+        pos = sec; paint();
+        if (a.readyState >= 1) go(); else a.addEventListener('loadedmetadata', go, { once: true });
+        a.play().catch(() => msg('Appuyez sur lecture pour démarrer.'));
+        return;
+      }
+      if (!show) return;
+      target = pos = sec; paint();
+      // several quick clicks (next, next, next) end up as one single jump
+      clearTimeout(seekTimer);
+      if (widget) { const me = run; seekTimer = setTimeout(() => jump(me), 500); }
+    }
+    let jumping = false;
+    // one click = one request to Mixcloud; a second one is sent only if the first was turned down while the show was starting
+    async function jump(me) {
+      const w = widget, sec = target;
+      if (!w || sec == null || me !== run || jumping) return;
+      jumping = true;
+      try {
+        msg('Saut à ' + fmtTs(sec) + '…');
+        if (await within(w.getIsPaused(), 1500) !== false) w.play();
+        // a jump asked before playback has really started is lost: wait for the first seconds
+        let on = false;
+        for (let i = 0; i < 24 && !on; i++) {
+          if (me !== run || target !== sec) return;
+          on = await within(w.getIsPaused(), 1500) === false && await within(w.getPosition(), 1500) > 0;
+          if (!on) await wait(400);
+        }
+        if (!on) return msg('Appuyez sur lecture dans le lecteur Mixcloud pour démarrer.'); // the jump is made as soon as it plays
+        const start = await within(w.getPosition(), 1500) || 0, dir = sec >= start ? 1 : -1;
+        let ok = false;
+        for (let n = 0; n < 2 && !ok; n++) {
+          if (me !== run || target !== sec) return;
+          const res = await within(w.seek(sec), 4000);
+          for (let i = 0; i < 8 && !ok; i++) { await wait(400); const p = await within(w.getPosition(), 1500); ok = p != null && p >= sec - 3 && p < sec + 15; }
+          if (res !== false) break;
+          if (!Quota.left(show, dir)) break;
+          await wait(1200);
+        }
+        if (me !== run || target !== sec) return;
+        target = null;
+        if (ok) { Quota.add(show, dir); pos = sec; paint(); return msg(''); }
+        pos = await within(w.getPosition(), 1500) || start; paint();
+        const ht = sources(show).find(l => l.site === 'hearthis');
+        if (ht) return open(show, sec, ht);
+        const m = Quota.next(show, dir);
+        msg(`Mixcloud a refusé ce saut : l'écoute gratuite est limitée à ${Quota.MAX} sauts ${dir > 0 ? 'en avant' : 'en arrière'} par heure et par émission.${m ? ` Réessayez dans ${plural(m, 'minute')}.` : ''} La lecture continue.`);
+      } catch (e) { if (me === run) { target = null; msg('Impossible d\'aller à ce moment.'); } }
+      finally { jumping = false; if (me === run && target != null && target !== sec) jump(me); } // another song was picked meanwhile
+    }
+    function step(d) {
+      const l = cues(show || { items: [] }), i = at(pos);
+      if (!l.length) return;
+      if (d > 0) { if (l[i + 1]) seek(l[i + 1].sec); return; }
+      // previous: back to the start of the song, or to the one before when it has just begun
+      const k = i > 0 && pos - l[i].sec < 5 ? i - 1 : Math.max(0, i);
+      seek(l[k].sec);
+    }
+    function toggle() {
+      if (audio) return audio.paused ? audio.play().catch(() => {}) : audio.pause();
+      if (widget) widget.togglePlay();
+    }
+    addEventListener('pagehide', () => { if (show && pos) Resume.save(show, pos); });
+    return { open, seek, close, step, toggle, markShow: () => { paint(); mainBtns(); }, isOn: s => !!show && show.id === s.id, get playing() { return playing; } };
   })();
+  // any element with data-play (seconds) and data-show (slug) starts the show there; clicking the song being played pauses it
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-play]');
+    if (!b || e.target.closest('a')) return;
+    const s = DB && DB.showBySlug.get(b.dataset.show); if (!s) return;
+    e.preventDefault();
+    if ((b.classList.contains('now') || 'main' in b.dataset) && Player.isOn(s)) return Player.toggle();
+    Player.open(s, +b.dataset.play || 0);
+  });
+  // main buttons: resume, or start
+  function listenBtns(s) {
+    const p = Resume.get(s);
+    return p ? `<button class="btn" data-main data-show="${s.slug}" data-play="${p}">▶ Reprendre à ${fmtTs(p)}</button><button class="btn ghost" data-show="${s.slug}" data-play="0">Depuis le début</button>`
+      : `<button class="btn" data-main data-show="${s.slug}" data-play="0">▶ Écouter l'émission</button>`;
+  }
+  const outLinks = s => [...s.links.map(l => [l.url, l.site === 'Playlist YouTube' ? 'Morceaux sur YouTube' : l.site]), ...(s.spotify ? [[s.spotify, 'Spotify']] : [])];
+  const elsewhere = s => { const l = outLinks(s); return l.length ? `<div class="elsewhere">${playable(s) ? 'Aussi sur' : 'À écouter sur'} ${l.map(([u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join(' ')}</div>` : ''; };
+  // tracklist: the whole row plays the song
+  function trackTable(s) {
+    let n = 0;
+    return `<ol class="tl">${s.items.map(t => {
+      const sec = tsSec(t.ts), go = jumpable(s, t), song = t.type === 'track';
+      const body = `<span class="tl-n">${song ? ++n : ''}</span><span class="tl-b"><span class="tt">${esc(t.title)}</span>${t.artist ? `<span class="ta">${esc(t.artist)}</span>` : ''}</span><span class="tl-t">${esc(t.ts || '')}</span>`;
+      const inner = go ? `<button class="tl-go" aria-label="Écouter ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}, à ${esc(t.ts)}">${body}</button>`
+        : song ? `<a class="tl-go" href="#/song/${encodeURIComponent(t.key)}">${body}</a>` : `<div class="tl-go">${body}</div>`;
+      const side = song ? `${reuseBtn(t, s)}${t.song.count > 1 ? `<a class="badge hot" href="#/song/${encodeURIComponent(t.key)}" title="${t.counted ? 'Voir les autres passages' : 'Déjà compté dans l\'émission originale'}">${t.song.count}×</a>` : go ? `<a class="tl-i" href="#/song/${encodeURIComponent(t.key)}" aria-label="Fiche de ${esc(t.title)}" title="Fiche du titre">›</a>` : ''}` : '';
+      return `<li class="${song ? '' : 'seg'}" data-show="${s.slug}" data-pos="${t.pos}" data-sec="${sec ?? ''}"${go ? ` data-play="${sec}"` : ''}>${inner}<span class="tl-s">${side}</span></li>`;
+    }).join('')}</ol>`;
+  }
 
   // ---------- views ----------
 
@@ -377,58 +529,52 @@
     if (!s) return notFound('Cette émission n\'est pas dans les archives.');
     const idx = DB.shows.indexOf(s);
     const prev = DB.shows[idx - 1], next = DB.shows[idx + 1];
-    let n = 0;
     app.innerHTML = `
       ${opts?.back ?? '<a class="back" href="#/shows">← Toutes les émissions</a>'}
       <div class="detail-head ${s.cover ? '' : 'nocover'}">
         ${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" width="160" height="160" loading="lazy" onerror="this.remove();this.parentElement&&this.parentElement.classList.add('nocover')">` : ''}
         <div>
           <div class="eyebrow">${s.season ? `${s.category === 'Season episode' ? '' : esc(cat(s.category)) + ' · '}Saison ${s.season}, épisode ${s.episode}` : esc(cat(s.category))}</div>
-          <h1>${esc(s.name)}</h1>
+          <h1>${esc(shortName(s))}</h1>
           <div class="facts">
             <span>${s.aired ? `Diffusée le ${fmtDate(s.aired)} · en ligne le ${fmtDate(s.date)}` : `En ligne le ${fmtDate(s.date)}`}</span>
             ${s.duration ? `<span>${s.duration} min</span>` : ''}
             <span>${plural(s.nTracks, 'morceau', 'morceaux')}</span>
-            ${s.plays != null ? `<span>${s.plays.toLocaleString('fr')} écoutes${s.account === 'hearthis' ? ' sur hearthis' : ' sur Mixcloud'}${s.favorites != null ? ` · ${s.favorites} favoris` : ''}</span>` : ''}
-            ${s.links.filter(l => l.site === 'hearthis' && s.account !== 'hearthis').map(l => `<span>${(l.plays || 0).toLocaleString('fr')} écoutes sur hearthis</span>`).join('')}
-            <span>Tracklist : ${esc(srcLabel(s.source))}</span>
-            <a class="share-link" href="show/${esc(s.slug)}/" title="Page avec la pochette et la tracklist, à partager sur les réseaux">Page à partager ↗</a>
           </div>
-          <div class="btns">${s.links.map((l, i) => `<a class="btn ${i ? 'ghost' : ''}" href="${esc(l.url)}" target="_blank" rel="noopener">${l.site === 'Playlist YouTube' ? 'Les morceaux en playlist YouTube' : 'Écouter sur ' + esc(l.site)} ↗</a>`).join('')}${s.spotify ? `<a class="btn ghost" href="${esc(s.spotify)}" target="_blank" rel="noopener">Écouter sur Spotify ↗</a>` : ''}</div>
+          ${playable(s) ? `<div class="btns listen-here">${listenBtns(s)}</div>` : ''}
+          ${elsewhere(s)}
         </div>
       </div>
-      ${episodeNav(s)}
       ${versionBlock(s)}
-      ${s.description ? `<div class="desc">${esc(s.description)}</div>` : ''}
+      <div class="sec-head"><h2>Tracklist</h2><span class="count">${!s.items.length ? '' : !playable(s) ? '' : cues(s).length ? 'Cliquez sur un morceau pour l\'écouter' : 'Pas de minutage : impossible d\'aller directement à un morceau'}</span></div>
+      ${s.items.length ? trackTable(s) : `<div class="empty"><b>Pas de tracklist</b>${s.version_of ? 'Cette version n\'a pas de tracklist propre. Voir l\'émission originale plus haut.' : 'La liste des morceaux de cette émission n\'est pas disponible.'}</div>`}
+      ${s.description ? `<details class="about"><summary>À propos de cette émission</summary><div class="desc">${linkify(s.description)}</div></details>` : ''}
       ${s.tags.length ? `<div class="tags">${s.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="facts more-facts">
+        ${s.plays != null ? `<span>${s.plays.toLocaleString('fr')} écoutes${s.account === 'hearthis' ? ' sur hearthis' : ' sur Mixcloud'}${s.favorites != null ? `, ${plural(s.favorites, 'favori')}` : ''}</span>` : ''}
+        ${s.links.filter(l => l.site === 'hearthis' && s.account !== 'hearthis').map(l => `<span>${(l.plays || 0).toLocaleString('fr')} écoutes sur hearthis</span>`).join('')}
+        <span>Source de la tracklist : ${esc(srcLabel(s.source))}</span>
+        <a class="share-link" href="show/${esc(s.slug)}/" title="Page avec la pochette et la tracklist, à partager sur les réseaux">Page à partager ↗</a>
+      </div>
       ${commentsBlock(s)}
-      ${spotifyKit(s)}
-      ${playable(s) ? `<div class="listen-here"><button class="btn" data-play="0">▶ Écouter l'émission ici</button>${hasTs(s) ? `<span class="small">Cliquez sur un titre pour y aller directement dans le mix.</span>` : `<span class="small">Pas de minutage dans cette tracklist : impossible d'aller directement à un titre.</span>`}</div>` : ''}
-      <div class="sec-head"><h2>Tracklist</h2><span class="count">× = nombre de passages du titre dans toutes les émissions</span></div>
-      ${s.items.length ? `<table class="tracks"><thead><tr><th>#</th><th class="time">Temps</th><th>Titre</th><th class="r">Passages</th></tr></thead><tbody>
-        ${s.items.map(t => t.type === 'track'
-          ? `<tr data-sec="${tsSec(t.ts) ?? ''}"><td class="num">${++n}</td><td class="time">${jumpable(s, t) ? `<button class="jump" data-play="${tsSec(t.ts)}" aria-label="Écouter à partir de ${esc(t.ts)}">▶ ${esc(t.ts)}</button>` : esc(t.ts)}</td>
-              <td>${jumpable(s, t) ? `<button class="songjump" data-play="${tsSec(t.ts)}" title="Écouter à partir de ${esc(t.ts)}">` : `<a href="#/song/${encodeURIComponent(t.key)}">`}<span class="tt">${esc(t.title)}</span><br><span class="ta">${esc(t.artist)}</span>${jumpable(s, t) ? '</button>' : '</a>'}</td>
-              <td class="r">${reuseBtn(t, s)}<a class="badge ${t.song.count > 1 ? 'hot' : ''}" href="#/song/${encodeURIComponent(t.key)}" title="${t.counted ? 'Nombre de passages : voir chaque passage' : 'Déjà compté dans l\'émission originale'}">${t.song.count}×</a></td></tr>`
-          : `<tr class="seg" data-sec="${tsSec(t.ts) ?? ''}"><td class="num"></td><td class="time">${jumpable(s, t) ? `<button class="jump" data-play="${tsSec(t.ts)}">▶ ${esc(t.ts)}</button>` : esc(t.ts)}</td><td colspan="2">${esc(t.title)}${t.artist ? ` <span class="ta">· ${esc(t.artist)}</span>` : ''}</td></tr>`).join('')}
-        </tbody></table>` : `<div class="empty"><b>Pas de tracklist</b>${s.version_of ? 'Cette version n\'a pas de tracklist propre. Voir l\'émission originale plus haut.' : 'La liste des morceaux de cette émission n\'est pas disponible.'}</div>`}
+      ${isOwner() ? spotifyKit(s) : ''}
+      ${episodeNav(s)}
       <div class="sec-head">
-        ${prev ? `<a class="back" href="#/show/${prev.slug}">← ${esc(prev.name.slice(0, 48))}</a>` : '<span></span>'}
-        ${next ? `<a class="back" href="#/show/${next.slug}">${esc(next.name.slice(0, 48))} →</a>` : ''}
+        ${prev ? `<a class="back" href="#/show/${prev.slug}">← ${esc(shortName(prev).slice(0, 48))}</a>` : '<span></span>'}
+        ${next ? `<a class="back" href="#/show/${next.slug}">${esc(shortName(next).slice(0, 48))} →</a>` : ''}
       </div>`;
-    app.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); Player.open(s, +b.dataset.play || 0); }));
     bindKit(s);
     Player.markShow();
     const tp = params && params.get('t'); const t0 = tp && /^\d+$/.test(tp) ? +tp : tsSec(tp || '');
     if (t0 != null && playable(s)) {
-      const row = [...app.querySelectorAll('tr[data-sec]')].find(r => r.dataset.sec === String(t0));
+      const row = [...app.querySelectorAll('.tl [data-sec]')].find(r => r.dataset.sec === String(t0));
       if (row) { row.classList.add('cued'); setTimeout(() => row.scrollIntoView({ block: 'center' }), 50); }
       const lh = app.querySelector('.listen-here');
-      if (lh) lh.insertAdjacentHTML('afterbegin', `<button class="btn" data-cue>▶ Écouter à partir de ${fmtTs(t0)}</button>`);
-      app.querySelector('[data-cue]')?.addEventListener('click', () => Player.open(s, t0));
-      app.querySelector('[data-play="0"]')?.classList.add('ghost');
+      if (lh) lh.innerHTML = `<button class="btn" data-show="${s.slug}" data-play="${t0}">▶ Écouter à partir de ${fmtTs(t0)}</button><button class="btn ghost" data-show="${s.slug}" data-play="0">Depuis le début</button>`;
     } else scrollTo(0, 0);
   }
+
+  const linkify = t => esc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\/(www\.)?/, '').replace(/[?].*$/, '').slice(0, 42)}</a>`);
 
   // ---------- Spotify playlist kit: everything needed to build an episode playlist by hand ----------
   const SITE = 'https://lafabrock.github.io/lafabrock/';
@@ -580,7 +726,7 @@
   function viewHome() {
     const main = DB.shows.filter(s => !s.version_of && s.counted).sort(latestFirst);
     const latest = main[0];
-    const recent = main.slice(1, 13);
+    const recent = main.slice(1, 13), resume = Resume.last();
     const tl = latest.items.filter(t => t.type === 'track');
     const desc = (latest.description || '').split('\n').filter(Boolean).slice(0, 8).join('\n');
     const seasonsList = [...DB.seasons.values()].sort((a, b) => b.n - a.n);
@@ -591,11 +737,13 @@
           <div class="eyebrow">Dernière émission · ${fmtDate(latest.day)}</div>
           <h1>${esc(shortName(latest))}</h1>
           <div class="facts">${latest.season ? `<a href="#/season/${latest.season}">Saison ${latest.season}, épisode ${latest.episode}</a>` : `<span>${esc(cat(latest.category))}</span>`}${latest.duration ? `<span>${latest.duration} min</span>` : ''}<span>${plural(latest.nTracks, 'morceau', 'morceaux')}</span></div>
+          ${playable(latest) ? `<div class="btns listen-here">${listenBtns(latest)}<a class="btn ghost" href="#/show/${latest.slug}">Toute la tracklist</a></div>` : `<div class="btns"><a class="btn" href="#/show/${latest.slug}">Voir la tracklist</a></div>`}
+          ${elsewhere(latest)}
           ${desc ? `<div class="feature-desc">${esc(desc)}</div>` : ''}
-          <div class="btns">${latest.links.map((l, i) => `<a class="btn ${i ? 'ghost' : ''}" href="${esc(l.url)}" target="_blank" rel="noopener">${l.site === 'Playlist YouTube' ? 'Les morceaux en playlist YouTube' : 'Écouter sur ' + esc(l.site)} ↗</a>`).join('')}${latest.spotify ? `<a class="btn ghost" href="${esc(latest.spotify)}" target="_blank" rel="noopener">Écouter sur Spotify ↗</a>` : ''}<a class="btn ghost" href="#/show/${latest.slug}">Toute la tracklist</a></div>
         </div>
-        ${tl.length ? `<ol class="feature-tl">${tl.slice(0, 8).map(t => `<li><a href="#/song/${encodeURIComponent(t.key)}"><span class="tt">${esc(t.title)}</span> <span class="ta">${esc(t.artist)}</span></a></li>`).join('')}${tl.length > 8 ? `<li class="more-li"><a href="#/show/${latest.slug}">+ ${tl.length - 8} autres</a></li>` : ''}</ol>` : ''}
+        ${tl.length ? `<ol class="feature-tl">${tl.slice(0, 8).map(t => { const go = jumpable(latest, t), b = `<span class="tt">${esc(t.title)}</span> <span class="ta">${esc(t.artist)}</span>`; return `<li data-show="${latest.slug}" data-pos="${t.pos}" data-sec="${tsSec(t.ts) ?? ''}"${go ? ` data-play="${tsSec(t.ts)}"` : ''}>${go ? `<button class="ftl-go" aria-label="Écouter ${esc(t.title)} de ${esc(t.artist)}">${b}</button>` : `<a href="#/song/${encodeURIComponent(t.key)}">${b}</a>`}</li>`; }).join('')}${tl.length > 8 ? `<li class="more-li"><a href="#/show/${latest.slug}">+ ${tl.length - 8} autres</a></li>` : ''}</ol>` : ''}
       </section>
+      ${resume && resume.id !== latest.id ? `<div class="resume"><div><div class="small">Vous écoutiez</div><a href="#/show/${resume.slug}">${esc([epCode(resume), shortName(resume)].filter(Boolean).join(' '))}</a></div><button class="btn" data-show="${resume.slug}" data-play="${Resume.get(resume)}">▶ Reprendre à ${fmtTs(Resume.get(resume))}</button></div>` : ''}
 
       <form class="search home-search" id="hs">${searchIcon}<input id="hq" type="search" placeholder="Je l'ai déjà passé ? Cherchez un titre ou un artiste…" aria-label="Chercher un titre"></form>
 
@@ -604,6 +752,7 @@
 
       <div class="sec-head"><h2>Saisons</h2><a class="count" href="#/shows">La grille des saisons →</a></div>
       <div class="season-strip">${seasonsList.map(se => `<a href="#/season/${se.n}" class="chip"><b>S${se.n}</b><span>${se.episodes.length} ép.</span></a>`).join('')}</div>`;
+    Player.markShow();
     document.getElementById('hs').addEventListener('submit', e => {
       e.preventDefault();
       location.hash = '#/music?q=' + encodeURIComponent(document.getElementById('hq').value.trim());
